@@ -1,0 +1,28 @@
+{
+  "name": "annotate",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Feedback widget for any web page: draw on the live page, comment, discuss. Cloudflare Worker + Durable Objects + R2 with sign-in through Cloudflare Access, or the same Worker on your own computer.",
+  "license": "MIT",
+  "scripts": {
+    "build": "node scripts/build-widget.mjs",
+    "config": "node scripts/config.mjs",
+    "secret": "node scripts/new-secret.mjs",
+    "check": "wrangler types --config wrangler.base.jsonc --strict-vars false && tsc --noEmit",
+    "test": "node scripts/test-login.mjs && node scripts/test-local.mjs",
+    "local": "node scripts/local.mjs",
+    "dev": "npm run config && npm run build && wrangler dev",
+    "deploy": "npm run config && npm run build && wrangler deploy",
+    "leaks": "node scripts/leak-check.mjs"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20260731.1",
+    "esbuild": "^0.28.1",
+    "typescript": "^7.0.2",
+    "wrangler": "^4.118.0"
+  },
+  "dependencies": {
+    "marked": "^18.0.9",
+    "modern-screenshot": "^4.7.0"
+  }
+}

@@ -1,0 +1,20 @@
+node_modules/
+.wrangler/
+worker-configuration.d.ts
+
+# Secrets for `npm run dev`.
+.dev.vars
+
+# This deployment's own values, and the wrangler config written from them
+# (scripts/config.mjs).
+annotate.config.json
+wrangler.jsonc
+
+# Build outputs (scripts/build-widget.mjs).
+public/widget.js
+extension/widget.js
+extension/config.js
+extension/manifest.json
+
+# Local mode (`npm run local`): its secret, its data, its extension build.
+local/

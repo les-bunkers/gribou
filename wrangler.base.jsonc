@@ -1,0 +1,60 @@
+// What every Annotate server shares: the Worker, its bindings, and the names of
+// its settings. A deployment's own values (host name, owners, Access ids) are in
+// annotate.config.json; scripts/config.mjs writes wrangler.jsonc from the two.
+// `npm run local` writes local/wrangler.jsonc from this file too.
+{
+	"name": "annotate",
+	"main": "src/index.ts",
+	"compatibility_date": "2026-07-31",
+	"compatibility_flags": ["nodejs_compat"],
+	"assets": {
+		"directory": "./public"
+	},
+	// Served on its custom domain only, so every request crosses the zone where
+	// Cloudflare Access can intercept.
+	"workers_dev": false,
+	"durable_objects": {
+		"bindings": [
+			{ "name": "ROOMS", "class_name": "FeedbackRoom" },
+			{ "name": "REGISTRY", "class_name": "Registry" }
+		]
+	},
+	"migrations": [
+		{ "tag": "v1", "new_sqlite_classes": ["FeedbackRoom", "Registry"] }
+	],
+	"r2_buckets": [
+		{ "binding": "SHOTS", "bucket_name": "annotate-shots" }
+	],
+	// Cloudflare Images (hosted storage on this account): images pasted into
+	// the funnel editor, uploaded by POST /api/rooms/:room/images.
+	"images": { "binding": "IMAGES" },
+	// Workers AI: speech-to-text for the widget's dictation (POST /api/transcribe).
+	"ai": { "binding": "AI" },
+	"vars": {
+		// Comma-separated. Owners can resolve/reopen and see the dashboard.
+		// Who can sign in AT ALL is the Cloudflare Access policy, not these vars.
+		"OWNER_EMAILS": "",
+		// Zero Trust team domain
+		"CF_TEAM_DOMAIN": "",
+		// The Access application's Audience (AUD) tag
+		"CF_ACCESS_AUD": "",
+		// Per-room Mailchimp bridge config (JSON). Rooms absent from this map
+		// never touch Mailchimp. Requires the MAILCHIMP_API_KEY secret.
+		// segmentTags: message-id prefix (2 chars) -> audience tag name; ids with
+		// no entry (W0x general spine) target the full audience. FR/EN inside a
+		// tag is not modeled; recipients get reviewed by a human before send.
+		"MAILCHIMP_ROOMS": "",
+		// Comma-separated rooms whose /items endpoint allows public
+		// unauthenticated READ (redacted actors). Writes always require auth.
+		"PUBLIC_ITEM_ROOMS": ""
+	},
+	// Secrets the Worker cannot run without. `wrangler deploy` refuses when one
+	// is not set, and `wrangler dev` reads these names from .dev.vars.
+	"secrets": {
+		"required": ["SESSION_SECRET"]
+	},
+	"observability": {
+		"enabled": true,
+		"logs": { "head_sampling_rate": 1 }
+	}
+}

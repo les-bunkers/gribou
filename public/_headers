@@ -1,0 +1,6 @@
+# The widget's typeface. The widget runs on other origins, and a browser only
+# uses a cross-origin font that is served with CORS. The folder name carries the
+# font's version, so the file never changes under a given URL.
+/fonts/*
+  Access-Control-Allow-Origin: *
+  Cache-Control: public, max-age=31536000, immutable

@@ -1,0 +1,11 @@
+{
+	"hostname": "annotate.example.com",
+	"owners": ["you@example.com"],
+	"access": {
+		"teamDomain": "yourteam.cloudflareaccess.com",
+		"aud": ""
+	},
+	"extension": {
+		"bridge": ["https://*.example.com/*"]
+	}
+}
