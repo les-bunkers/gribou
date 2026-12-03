@@ -396,4 +396,4 @@ npm run leaks    # before a public push: deployment values in the tracked files
 
 ## Licence
 
-MIT, in `LICENSE`. The typeface keeps its own licence, the SIL Open Font License 1.1.
+MIT, in `LICENSE`. The typeface in `public/fonts/allo-1.1.0` keeps its own licence, the SIL Open Font License 1.1 (`OFL.txt` in that folder).
