@@ -1,0 +1,556 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Annotate: feedback that lives on the page</title>
+<meta name="description" content="Annotate puts a feedback layer on a live web page. Reviewers draw on it or pick an element, then write a comment. People and AI agents answer in the same thread.">
+<meta name="color-scheme" content="light">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'%3E%3Ccircle cx='24' cy='24' r='24' fill='%2317161B'/%3E%3Cg transform='translate(11 13)' fill='none' stroke='%23fff' stroke-width='2.25' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 20h9'/%3E%3Cpath d='M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z'/%3E%3C/g%3E%3Ccircle cx='38' cy='10' r='5' fill='%23FF4D2E'/%3E%3C/svg%3E">
+<link rel="preload" href="/fonts/allo-1.1.0/AlloVariableFriendly.woff2" as="font" type="font/woff2" crossorigin>
+<script>
+// Language and first layout, before anything paints. The address wins, then
+// the choice made on an earlier visit, then the browser's language.
+(() => {
+	const d = document.documentElement;
+	let store = null;
+	try { store = window.localStorage; } catch { /* storage is blocked: the choice lasts one page */ }
+	let lang = new URLSearchParams(location.search).get('lang');
+	if (lang !== 'fr' && lang !== 'en') { try { lang = store?.getItem('annotate_about_lang'); } catch { lang = null; } }
+	if (lang !== 'fr' && lang !== 'en') lang = (navigator.language || '').toLowerCase().startsWith('fr') ? 'fr' : 'en';
+	d.lang = lang;
+	// The comments card opens with the page on a wide screen, and the layout
+	// leaves it room (sandbox.js keeps this in step afterwards).
+	d.dataset.panel = innerWidth >= 1180 ? 'open' : 'closed';
+	// The widget on this page runs in a sandbox (sandbox.js): it sends nothing.
+	// This policy has the browser hold it to that. No request leaves the page
+	// except for the typeface, and no image loads from a server.
+	const policy = document.createElement('meta');
+	policy.httpEquiv = 'Content-Security-Policy';
+	policy.content = `img-src blob: data:; connect-src ${location.origin}/fonts/ blob: data:`;
+	document.head.appendChild(policy);
+	// The switch keeps the choice in the browser's own storage, which the
+	// sandbox replaces for everything that loads after this script.
+	document.addEventListener('click', (e) => {
+		const a = e.target instanceof Element ? e.target.closest('a[data-lang]') : null;
+		if (!a) return;
+		try { store?.setItem('annotate_about_lang', a.dataset.lang); } catch { /* the address still carries it */ }
+	});
+})();
+</script>
+<script src="/about/sandbox.js" defer></script>
+<noscript><style>html .when-on,[data-live]{display:none}html .when-off{display:inline!important}#agents>.split{display:block}</style></noscript>
+<style>
+@font-face{font-family:"Allo";src:url("/fonts/allo-1.1.0/AlloVariableFriendly.woff2") format("woff2");font-weight:100 900;font-style:normal;font-display:swap}
+
+:root{
+	--ink:#17161B;
+	--body:#56555D;
+	--paper:#fff;
+	--rule:rgba(23,22,27,.12);
+	--pill-hover:#2B2A31;
+	--sans:"Allo",system-ui,"Segoe UI",Roboto,sans-serif;
+	--mono:ui-monospace,"SF Mono",SFMono-Regular,"Cascadia Mono",Consolas,"Liberation Mono",monospace;
+	--ease-out:cubic-bezier(.2,0,0,1);
+
+	/* The column. On a wide screen the comments card floats on the right while
+	   it is open, and the column stands in what is left; closed, it centres. */
+	/* The first screen keeps its proportions from 1280 to 1600 px wide: the
+	   header and the gaps between its parts follow the window, as the type does. */
+	--top:clamp(76px,5.99vw,92px);
+	--col:980px;
+	--gutter:clamp(20px,5.08vw,78px);
+	--reserve:0px;
+	--right:var(--gutter);
+	--left:max(var(--gutter),calc((100vw - var(--reserve) - var(--col)) / 2));
+	--width:min(var(--col),calc(100vw - var(--reserve) - var(--left) - var(--right)));
+	color-scheme:light;
+}
+@media (min-width:1000px){
+	/* The widget's button stack stands 28 to 86 px from the left edge of the
+	   window. The column starts clear of it, the dashed box around the headline
+	   included. */
+	:root{--gutter:max(112px,5.08vw)}
+}
+@media (min-width:1180px){
+	:root[data-panel="open"]:not([data-sandbox="off"]){--reserve:400px;--right:24px}
+}
+
+*,*::before,*::after{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%;scrollbar-color:#C4C3CA transparent}
+body{margin:0;background:var(--paper);color:var(--ink);font-family:var(--sans);font-size:1.0625rem;line-height:1.55;
+	-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility;overflow-x:clip}
+/* Selected text takes a tint of the ink: orange-red stays the reviewers' colour. */
+::selection{background:rgba(23,22,27,.16);color:var(--ink)}
+.cmd ::selection,.feed ::selection{background:rgba(255,255,255,.3);color:#fff}
+:focus-visible{outline:2px solid var(--ink);outline-offset:3px}
+:where(a:focus-visible){border-radius:4px}
+
+/* Both languages are in the page; the one not chosen is hidden here, then
+   taken out of the document by the script at the end of the body. */
+html[lang="en"] body [lang="fr"],html[lang="fr"] body [lang="en"]{display:none!important}
+
+.wrap{margin-left:var(--left);width:var(--width);transition:margin-left .42s var(--ease-out)}
+
+/* ---------- top ---------- */
+.top{display:flex;align-items:center;justify-content:space-between;gap:24px;height:var(--top)}
+.brand{display:inline-flex;align-items:center;gap:16px;color:var(--ink);text-decoration:none;font-size:clamp(1.5rem,2.15vw,2.0625rem);font-weight:500;letter-spacing:-.015em;line-height:1;border-radius:999px}
+.brand svg{width:clamp(40px,3.39vw,52px);height:clamp(40px,3.39vw,52px);flex:none;display:block;transition:scale .24s var(--ease-out)}
+.brand:hover svg{scale:1.06;transition-duration:.16s}
+.brand:active svg{scale:.94;transition-duration:.08s}
+.nav{display:flex;align-items:center;gap:40px;font-size:1.08rem;letter-spacing:.012em;color:var(--body)}
+.nav a{color:var(--body);text-decoration:none;text-underline-offset:.28em;text-decoration-thickness:1px;
+	transition:color .24s var(--ease-out),scale .24s var(--ease-out)}
+.nav a:hover{color:var(--ink);text-decoration:underline;transition-duration:.16s}
+.nav a:active{scale:.96;transition-duration:.08s}
+.langs{display:inline-flex;align-items:center;gap:.42em}
+.langs a[aria-current="true"]{color:var(--ink)}
+@media (min-width:1000px){.brand{margin-left:-18px}}
+
+/* ---------- first screen ---------- */
+h1{margin:clamp(28px,3.32vw,51px) 0 0;width:fit-content;font-weight:300;font-size:clamp(2.5rem,6.23vw,6rem);line-height:1;letter-spacing:-.034em;color:var(--ink)}
+h1 .l{display:block}
+.lede{margin:clamp(28px,2.73vw,42px) 0 0;max-width:25.8em;font-size:clamp(1.1875rem,1.784vw,1.7125rem);line-height:1.533;color:var(--body)}
+.nb{white-space:nowrap}
+
+.cmd{appearance:none;border:0;margin:0;display:inline-flex;align-items:center;gap:18px;max-width:100%;min-height:55px;padding:10px 20px 10px 24px;
+	border-radius:28px;background:var(--ink);color:#fff;font-family:var(--mono);font-size:clamp(.9375rem,1.3vw,1.25rem);line-height:1.35;
+	text-align:left;cursor:pointer;
+	transition:background-color .24s var(--ease-out),scale .24s var(--ease-out)}
+.cmd code{font:inherit;overflow-wrap:anywhere}
+.cmd:hover{background:var(--pill-hover);transition-duration:.16s}
+.cmd:active{scale:.975;transition-duration:.08s}
+.cmd-icon{position:relative;flex:none;width:20px;height:20px;color:rgba(255,255,255,.62);transition:color .24s var(--ease-out)}
+.cmd:hover .cmd-icon{color:#fff;transition-duration:.16s}
+.cmd-icon svg{position:absolute;inset:0;width:20px;height:20px;transition:opacity .2s var(--ease-out),scale .2s var(--ease-out)}
+.cmd-icon .done{opacity:0;scale:.6}
+.cmd[data-copied] .cmd-icon .copy{opacity:0;scale:.6}
+.cmd[data-copied] .cmd-icon .done{opacity:1;scale:1;color:#fff}
+.hero .cmd{margin-top:clamp(32px,3.32vw,51px)}
+
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+
+/* What the sandbox is, said under the command. One of the two texts shows:
+   the widget runs, or it could not start. */
+/* The note is never wider than the command above it: the arrow that points
+   at the end of the command, and its pin, stand clear of the text. */
+.act{display:inline-grid;max-width:100%;justify-items:start}
+.note{contain:inline-size;width:100%;margin:clamp(40px,3.65vw,56px) 0 0;max-width:41em;font-size:1rem;line-height:1.6;color:var(--body)}
+html:not([data-sandbox="off"]) .when-off,html[data-sandbox="off"] .when-on{display:none}
+html[data-sandbox="off"] [data-live]{display:none}
+/* Without the live thread beside it, the text about agents takes one column. */
+html[data-sandbox="off"] #agents > .split{display:block}
+@media (min-width:1000px){.hero{min-height:min(calc(100svh - var(--top)),900px)}}
+
+/* ---------- sections ---------- */
+.sections{container-type:inline-size}
+.sec{padding-top:clamp(88px,13cqi,152px)}
+h2{margin:0;max-width:17em;font-weight:300;font-size:clamp(2rem,5.3cqi,3.25rem);line-height:1.06;letter-spacing:-.03em;text-wrap:balance;color:var(--ink)}
+h3{margin:0;font-size:1.375rem;font-weight:500;line-height:1.25;letter-spacing:-.012em;color:var(--ink)}
+.t{margin:0;max-width:34em;font-size:1.125rem;line-height:1.6;color:var(--body)}
+.t + .t{margin-top:.9em}
+h2 + .t{margin-top:28px}
+h3 + .t{margin-top:10px}
+.t code,.facts code{font-family:var(--mono);font-size:.875em;color:var(--ink);white-space:nowrap}
+.t i{font-style:normal;font-weight:500;color:var(--ink)}
+.small{font-size:1rem}
+
+.t a,.foot a{display:inline-block;color:var(--ink);text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:.24em;
+	text-decoration-color:rgba(23,22,27,.36);
+	transition:text-decoration-color .24s var(--ease-out),scale .24s var(--ease-out)}
+.t a:hover,.foot a:hover{text-decoration-color:var(--ink);transition-duration:.16s}
+.t a:active,.foot a:active{scale:.96;transition-duration:.08s}
+
+.split{display:grid;gap:36px}
+.rows{margin-top:clamp(40px,6cqi,64px)}
+.row{padding:30px 0 34px;border-top:1px solid var(--rule)}
+.row:last-child{padding-bottom:0}
+@container (min-width:860px){
+	.split{grid-template-columns:minmax(0,5fr) minmax(0,7fr);column-gap:56px;align-items:start}
+	/* A heading stays in view while the entries beside it scroll by. */
+	.split > h2{position:sticky;top:44px}
+}
+
+/* A list of what a mark carries: one rule between two entries, no boxes. */
+.facts{margin:0}
+.facts > div{padding:22px 0 26px;border-top:1px solid var(--rule)}
+.facts > div:last-child{padding-bottom:0}
+.facts dt{font-size:1.125rem;font-weight:500;line-height:1.35;color:var(--ink)}
+.facts dd{margin:6px 0 0;max-width:34em;font-size:1.125rem;line-height:1.6;color:var(--body)}
+
+/* The picture the sandbox holds for a thread, shown as the widget shows it. */
+.shot{margin:22px 0 4px}
+.shot img{display:block;max-width:100%;height:auto;border-radius:14px;background:var(--paper);
+	box-shadow:0 0 0 1px var(--rule),0 24px 48px -24px rgba(23,22,27,.36)}
+
+/* Commands on several lines: the same ink, the corners of the widget's cards. */
+.cmd.lines{display:flex;width:100%;align-items:flex-start;gap:16px;min-height:0;padding:18px 18px 18px 24px;border-radius:22px;font-size:.875rem;line-height:1.75}
+.cmd.lines code{flex:1;min-width:0;white-space:pre-wrap;overflow-wrap:anywhere}
+.cmd.lines code > span{display:block;padding-left:2ch;text-indent:-2ch}
+.cmd.lines .cmd-icon{margin-top:2px}
+.cmd.lines:active{scale:.985}
+.t + .cmd.lines,.cmd.lines + .t{margin-top:22px}
+
+/* A thread as an agent reads it, kept in step with the sandbox. */
+.feed{border-radius:22px;background:var(--ink);color:#fff;font-family:var(--mono);font-size:.8125rem;line-height:1.7;overflow:hidden}
+.feed-req{display:flex;justify-content:space-between;gap:16px;padding:16px 24px 15px;border-bottom:1px solid rgba(255,255,255,.16);color:rgba(255,255,255,.7)}
+.feed-body{padding:16px 24px 20px;min-height:16em}
+.ln{margin:0 -12px;padding:0 12px 0 calc(12px + var(--d,0) * 2ch + 2ch);text-indent:-2ch;border-radius:7px;overflow-wrap:anywhere}
+.ln .k{color:rgba(255,255,255,.7)}
+.ln .p{color:rgba(255,255,255,.56)}
+.ln.new{animation:arrive 2.2s var(--ease-out) both}
+@keyframes arrive{
+	0%{background:rgba(255,255,255,.26);opacity:0;translate:0 8px}
+	18%{opacity:1;translate:0 0}
+	45%{background:rgba(255,255,255,.26)}
+	100%{background:rgba(255,255,255,0)}
+}
+.feed + .t{margin-top:18px}
+
+/* ---------- foot ---------- */
+.foot{display:flex;flex-wrap:wrap;justify-content:space-between;gap:10px 40px;margin-top:clamp(88px,8.5vw,128px);padding:28px 0 56px;border-top:1px solid var(--rule);font-size:1rem;line-height:1.6;color:var(--body)}
+.foot p{margin:0;max-width:38em}
+.foot nav{display:flex;gap:28px}
+
+@media (max-width:999px){
+	.brand{gap:12px}
+	.nav{gap:22px;font-size:1rem}
+	/* The round button sits over the bottom left corner: the last lines can
+	   scroll clear of it. */
+	.foot{padding-bottom:112px}
+}
+@media (max-width:719px){
+	h1{font-size:clamp(2.25rem,11.3vw,4rem)}
+	.cmd{border-radius:22px}
+	/* On a phone the arrow comes up from under the command: the note starts
+	   below its pin. */
+	.note{margin-top:104px}
+	.cmd.lines{padding:16px 14px 16px 18px;border-radius:18px;font-size:.8125rem}
+	.feed{border-radius:18px;font-size:.75rem}
+	.feed-req{padding:14px 18px 13px}
+	.feed-body{padding:14px 18px 18px}
+}
+@media (prefers-reduced-motion:reduce){
+	*,*::before,*::after{transition:none!important;animation:none!important}
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+	<header class="top">
+		<a class="brand" href="/about/" aria-label="Annotate">
+			<svg data-paint viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="24" fill="#17161B"/><g transform="translate(11 13)" fill="none" stroke="#fff" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></g><circle cx="38" cy="10" r="5" fill="#FF4D2E"/></svg>
+			<span>Annotate</span>
+		</a>
+		<nav class="nav" aria-label="Annotate">
+			<a href="https://github.com/les-bunkers/annotate">GitHub</a>
+			<span class="langs">
+				<a href="?lang=fr" data-lang="fr" hreflang="fr" aria-label="Français">FR</a>
+				<span aria-hidden="true">/</span>
+				<a href="?lang=en" data-lang="en" hreflang="en" aria-label="English">EN</a>
+			</span>
+		</nav>
+	</header>
+
+	<main>
+		<section class="hero">
+			<h1 data-annotate-id="hero:headline">
+				<span lang="en"><span class="l">Feedback that lives</span> <span class="l">on the page.</span></span>
+				<span lang="fr"><span class="l">Des commentaires</span> <span class="l">à même la page.</span></span>
+			</h1>
+			<p class="lede" data-annotate-id="hero:lede">
+				<span lang="en">Annotate puts a feedback layer on a live web page. Reviewers draw on it or pick an element, then write a comment. People and AI agents answer in <span class="nb" data-annotate-id="hero:same-thread">the same thread.</span></span>
+				<span lang="fr">Annotate pose une couche de commentaires sur une vraie page web. Les réviseurs dessinent dessus ou choisissent un élément, puis écrivent leur commentaire. Les gens et les agents IA répondent dans <span class="nb" data-annotate-id="hero:same-thread">le même fil.</span></span>
+			</p>
+			<div class="act">
+			<button class="cmd" type="button" data-copy="git clone https://github.com/les-bunkers/annotate.git" data-annotate-id="hero:clone" data-paint="box">
+				<code>git clone https://github.com/<wbr><span class="nb">les-bunkers/</span><wbr>annotate.git</code>
+				<span class="cmd-icon" aria-hidden="true">
+					<svg class="copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="11" height="11" rx="2.5"/><path d="M5 15V6.5A2.5 2.5 0 0 1 7.5 4H15"/></svg>
+					<svg class="done" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
+				</span>
+				<span class="sr" lang="en">Copy the command</span>
+				<span class="sr" lang="fr">Copier la commande</span>
+			</button>
+			<p class="note" data-annotate-id="hero:note">
+				<span class="when-on" lang="en">The marks on this page come from a staged review: Sam Rivera and Alex Chen are invented, and the AI's replies are scripted. The widget is the real one, running in a sandbox where you are signed in as Sam. Click a pin to open its thread. To draw on the page, open the round button at the bottom left and pick the pen. Nothing you draw or write is saved or sent.</span>
+				<span class="when-on" lang="fr">Les marques sur cette page viennent d'une révision mise en scène : Sam Rivera et Alex Chen sont inventés, et les réponses de l'IA sont écrites d'avance. Le widget est le vrai. Il tourne dans un bac à sable où vous êtes connecté sous le nom de Sam, et son interface est en anglais. Cliquez sur une épingle pour ouvrir son fil. Pour dessiner sur la page, ouvrez le bouton rond en bas à gauche et choisissez le crayon. Rien de ce que vous dessinez ou écrivez n'est enregistré ni envoyé.</span>
+				<span class="when-off" lang="en">The widget could not start in this browser, so this page shows no marks. The sections below describe what it does.</span>
+				<span class="when-off" lang="fr">Le widget n'a pas pu démarrer dans ce navigateur : cette page ne montre aucune marque. Les sections plus bas décrivent ce qu'il fait.</span>
+			</p>
+			</div>
+		</section>
+
+		<div class="sections">
+			<section class="sec" id="mark">
+				<div class="split">
+					<h2 data-annotate-id="mark:heading">
+						<span lang="en">A mark turns into a pin with its own thread.</span>
+						<span lang="fr">Une marque devient une épingle, avec son fil.</span>
+					</h2>
+					<dl class="facts">
+						<div data-annotate-id="mark:pin">
+							<dt><span lang="en">The pin</span><span lang="fr">L'épingle</span></dt>
+							<dd lang="en">Pin 2 is tied to the headline of this page through a <code>data-annotate-id</code> attribute, so it follows the headline when the layout changes. Narrow the window to see it move. On markup without the attribute, Annotate works out an anchor from the structure of the page.</dd>
+							<dd lang="fr">L'épingle 2 est rattachée au titre de cette page par un attribut <code>data-annotate-id</code> : elle suit le titre quand la mise en page change. Rétrécissez la fenêtre pour la voir bouger. Là où l'attribut manque, Annotate calcule un ancrage à partir de la structure de la page.</dd>
+						</div>
+						<div data-annotate-id="mark:screenshot">
+							<dt><span lang="en">The screenshot</span><span lang="fr">La capture d'écran</span></dt>
+							<dd lang="en">Each comment carries a picture of the page with the ink on it, taken when the reviewer made the mark. <span data-live data-shot-line>Here is the one attached to pin 2.</span></dd>
+							<dd lang="fr">Chaque commentaire porte une image de la page avec le tracé dessus, prise au moment où le réviseur fait sa marque. <span data-live data-shot-line>Voici celle de l'épingle 2.</span></dd>
+							<dd data-live><figure class="shot" id="shot" hidden></figure></dd>
+						</div>
+						<div data-annotate-id="mark:thread">
+							<dt><span lang="en">The thread</span><span lang="fr">Le fil</span></dt>
+							<dd lang="en">Replies go under the comment, and everyone who has the page open sees them arrive. An owner resolves the thread once the change is made. <span data-live>Thread 1 of this page is resolved, and its box around the tag in the last section is green.</span> The check button in the stack hides resolved threads, and a second click shows them again.</dd>
+							<dd lang="fr">Les réponses s'ajoutent sous le commentaire, et tous ceux qui ont la page ouverte les voient arriver. Un propriétaire résout le fil une fois le changement fait. <span data-live>Le fil 1 de cette page est résolu, et sa boîte autour de la balise, dans la dernière section, est verte.</span> Le bouton marqué d'un crochet dans la pile cache les fils résolus, et un second clic les montre de nouveau.</dd>
+						</div>
+						<div data-annotate-id="mark:tools">
+							<dt><span lang="en">The tools</span><span lang="fr">Les outils</span></dt>
+							<dd lang="en">Select picks an element with a click. Draw is a freehand pen, Arrow and Box drag their shape, and Move drags an element to where it should go. One comment can hold several marks. A comment can also propose a change: you edit an element's text and styles in place, and the comment keeps the change with a picture of the page before and after.</dd>
+							<dd lang="fr">Select choisit un élément d'un clic. Draw est un crayon à main levée, Arrow et Box tracent leur forme, et Move glisse un élément là où il devrait aller. Un commentaire peut porter plusieurs marques. Il peut aussi proposer un changement : vous modifiez le texte et les styles d'un élément sur place, et le commentaire garde le changement avec une image de la page avant et après.</dd>
+						</div>
+					</dl>
+				</div>
+			</section>
+
+			<section class="sec" id="agents">
+				<div class="split">
+					<div>
+						<h2 data-annotate-id="agents:heading">
+							<span lang="en">Your AI agent reads the same threads.</span>
+							<span lang="fr">Votre agent IA lit les mêmes fils.</span>
+						</h2>
+						<p class="t" lang="en">Click the cog in the stack to get a code for your agent, with a setup text to paste into it. The code lasts 1, 7, 30 or 90 days. With it the agent calls the same API as the widget: it reads the comments of a page with their screenshots, and replies in the thread.</p>
+						<p class="t" lang="fr">Cliquez sur l'engrenage de la pile pour obtenir un code pour votre agent, avec un texte de configuration à lui coller. Le code dure 1, 7, 30 ou 90 jours. Avec ce code, l'agent appelle la même API que le widget : il lit les commentaires d'une page avec leurs captures d'écran, et répond dans le fil.</p>
+						<p class="t" lang="en">Its replies carry your name. On this page the agent posts as Sam Rivera's AI. A comment marked <i>Only me + my AI</i> stays between you and your agent.</p>
+						<p class="t" lang="fr">Ses réponses portent votre nom. Sur cette page, l'agent signe « Sam Rivera's AI ». Un commentaire marqué <i>Only me + my AI</i> reste entre vous et votre agent.</p>
+					</div>
+					<div data-live>
+						<div class="feed" id="feed-box" role="group" data-annotate-id="agents:feed">
+							<div class="feed-req"><span>GET /api/rooms/about/comments</span><span>200</span></div>
+							<div class="feed-body" id="feed"></div>
+						</div>
+						<p class="t small" lang="en">Thread <span data-thread-num>2</span> of this page, as the API returns it to an agent, with some fields left out. Reply in the thread and your line arrives here.</p>
+						<p class="t small" lang="fr">Le fil <span data-thread-num>2</span> de cette page, tel que l'API le rend à un agent, certains champs en moins. Répondez dans le fil et votre ligne arrive ici.</p>
+					</div>
+				</div>
+				<div class="rows">
+					<div class="row split" data-annotate-id="agents:token">
+						<div>
+							<h3><span lang="en">A code from the command line</span><span lang="fr">Un code en ligne de commande</span></h3>
+							<p class="t" lang="en">In local mode, the first command prints a code for an agent on your computer. The second lists the pages that hold comments.</p>
+							<p class="t" lang="fr">En mode local, la première commande imprime un code pour un agent sur votre ordinateur. La seconde liste les pages qui portent des commentaires.</p>
+						</div>
+						<button class="cmd lines" type="button" data-copy="TOKEN=$(node scripts/mint-token.mjs --local)&#10;curl -H &quot;Authorization: Bearer $TOKEN&quot; http://127.0.0.1:8790/api/index">
+							<code><span>TOKEN=$(node scripts/<wbr>mint-token.mjs <span class="nb">--local)</span></span><span>curl -H "Authorization: Bearer $TOKEN" <span class="nb">http://127.0.0.1:8790/</span><wbr>api/index</span></code>
+							<span class="cmd-icon" aria-hidden="true">
+								<svg class="copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="11" height="11" rx="2.5"/><path d="M5 15V6.5A2.5 2.5 0 0 1 7.5 4H15"/></svg>
+								<svg class="done" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
+							</span>
+							<span class="sr" lang="en">Copy the commands</span>
+							<span class="sr" lang="fr">Copier les commandes</span>
+						</button>
+					</div>
+				</div>
+			</section>
+
+			<section class="sec" id="run">
+				<h2 data-annotate-id="run:heading">
+					<span lang="en">It runs on your computer or on your Cloudflare account.</span>
+					<span lang="fr">Il tourne sur votre ordinateur ou dans votre compte Cloudflare.</span>
+				</h2>
+				<p class="t" lang="en">No hosted version exists. Comments and screenshots stay on your disk or in your account.</p>
+				<p class="t" lang="fr">Aucune version hébergée n'existe. Les commentaires et les captures d'écran restent sur votre disque ou dans votre compte.</p>
+				<div class="rows">
+					<div class="row split" data-annotate-id="run:local">
+						<div>
+							<h3><span lang="en">On your computer</span><span lang="fr">Sur votre ordinateur</span></h3>
+							<p class="t" lang="en">Local mode is for one person and their AI agent. You need Node 22 or later, and no account. The server listens on <code>http://127.0.0.1:8790</code> and keeps comments and screenshots on disk. Dictation and image upload need Cloudflare services, so both are off in this mode.</p>
+							<p class="t" lang="fr">Le mode local sert une personne et son agent IA. Il vous faut Node 22 ou plus récent, et aucun compte. Le serveur écoute sur <code>http://127.0.0.1:8790</code> et garde les commentaires et les captures d'écran sur le disque. La dictée et le téléversement d'images dépendent de services Cloudflare : les deux sont désactivés dans ce mode.</p>
+						</div>
+						<button class="cmd lines" type="button" data-copy="git clone https://github.com/les-bunkers/annotate.git&#10;cd annotate&#10;npm install&#10;npm run local">
+							<code><span>git clone https://github.com/<wbr><span class="nb">les-bunkers/</span><wbr>annotate.git</span><span>cd annotate</span><span>npm install</span><span>npm run local</span></code>
+							<span class="cmd-icon" aria-hidden="true">
+								<svg class="copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="11" height="11" rx="2.5"/><path d="M5 15V6.5A2.5 2.5 0 0 1 7.5 4H15"/></svg>
+								<svg class="done" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
+							</span>
+							<span class="sr" lang="en">Copy the commands</span>
+							<span class="sr" lang="fr">Copier les commandes</span>
+						</button>
+					</div>
+					<div class="row split" data-annotate-id="run:cloudflare">
+						<div>
+							<h3><span lang="en">On Cloudflare, for a team</span><span lang="fr">Sur Cloudflare, pour une équipe</span></h3>
+							<p class="t" lang="en">A Worker serves the team, with one Durable Object per page and R2 for the screenshots. People sign in with an email code through Cloudflare Access, as owners or reviewers. You need a Cloudflare account with a domain on it and a Zero Trust team, free up to 50 users.</p>
+							<p class="t" lang="fr">Un Worker sert l'équipe, avec un Durable Object par page et R2 pour les captures d'écran. Les gens se connectent avec un code reçu par courriel, par Cloudflare Access, comme propriétaires ou réviseurs. Il faut un compte Cloudflare avec un domaine et une équipe Zero Trust, gratuite jusqu'à 50 utilisateurs.</p>
+						</div>
+						<div>
+							<button class="cmd lines" type="button" data-copy="npm run secret&#10;npm run deploy -- --secrets-file .dev.vars">
+								<code><span>npm run secret</span><span>npm run deploy -- <span class="nb">--secrets-file</span> .dev.vars</span></code>
+								<span class="cmd-icon" aria-hidden="true">
+									<svg class="copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="11" height="11" rx="2.5"/><path d="M5 15V6.5A2.5 2.5 0 0 1 7.5 4H15"/></svg>
+									<svg class="done" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
+								</span>
+								<span class="sr" lang="en">Copy the commands</span>
+								<span class="sr" lang="fr">Copier les commandes</span>
+							</button>
+							<p class="t small" lang="en">The first deploy ends with these two commands. <a href="https://github.com/les-bunkers/annotate#deploy-on-cloudflare">The README gives the steps that come before.</a></p>
+							<p class="t small" lang="fr">Le premier déploiement se termine par ces deux commandes. <a href="https://github.com/les-bunkers/annotate#deploy-on-cloudflare">Le README donne les étapes qui précèdent.</a></p>
+						</div>
+					</div>
+				</div>
+			</section>
+
+			<section class="sec" id="tag">
+				<div class="split">
+					<h2 data-annotate-id="tag:heading">
+						<span lang="en">One tag puts it on a page.</span>
+						<span lang="fr">Une balise le met sur une page.</span>
+					</h2>
+					<div>
+						<button class="cmd lines" type="button" data-annotate-id="tag:code" data-paint="box" data-copy="&lt;script src=&quot;https://annotate.example.com/widget.js&quot; data-room=&quot;client-page-slug&quot; defer&gt;&lt;/script&gt;">
+							<code><span>&lt;script src="https://<wbr>annotate.example.com/<wbr>widget.js" <span class="nb">data-room="client-page-slug"</span> defer&gt;&lt;/script&gt;</span></code>
+							<span class="cmd-icon" aria-hidden="true">
+								<svg class="copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="11" height="11" rx="2.5"/><path d="M5 15V6.5A2.5 2.5 0 0 1 7.5 4H15"/></svg>
+								<svg class="done" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
+							</span>
+							<span class="sr" lang="en">Copy the tag</span>
+							<span class="sr" lang="fr">Copier la balise</span>
+						</button>
+						<p class="t" lang="en">Put your own server's address in the tag. <code>data-room</code> names the comment room of the page; without it, the room takes its name from the page's address. Visitors who never click the round button see nothing else.</p>
+						<p class="t" lang="fr">Mettez l'adresse de votre serveur dans la balise. <code>data-room</code> nomme la salle de commentaires de la page; sans lui, la salle prend le nom de l'adresse de la page. Les visiteurs qui ne cliquent jamais sur le bouton rond ne voient rien d'autre.</p>
+						<p class="t" lang="en">An optional extension for Chrome and Edge annotates any page without a tag, and takes its screenshots without the browser's share prompt.</p>
+						<p class="t" lang="fr">Une extension optionnelle pour Chrome et Edge annote n'importe quelle page sans balise, et prend ses captures d'écran sans la demande de partage du navigateur.</p>
+					</div>
+				</div>
+			</section>
+		</div>
+	</main>
+
+	<footer class="foot">
+		<p lang="en">Annotate is open source under the MIT licence. La Tranchée built it and uses it to review pages with its clients. The typeface is <a href="https://allo.joshpuckett.me">Allo</a> by Josh Puckett, under the SIL Open Font License 1.1.</p>
+		<p lang="fr">Annotate est un logiciel libre sous licence MIT. La Tranchée l'a construit et s'en sert pour réviser des pages avec ses clients. Le caractère est <a href="https://allo.joshpuckett.me">Allo</a>, de Josh Puckett, sous licence SIL Open Font 1.1.</p>
+		<nav aria-label="Links"><a href="https://github.com/les-bunkers/annotate">GitHub</a><a href="https://github.com/les-bunkers/annotate#readme">README</a></nav>
+	</footer>
+</div>
+
+<div class="sr" role="status" aria-live="polite" id="said"></div>
+
+<script>
+(() => {
+	const d = document.documentElement;
+	const fr = d.lang === 'fr';
+	// One language stays in the document: an element the widget ties a mark to
+	// exists once, and a screenshot draws what the visitor reads.
+	for (const el of document.body.querySelectorAll(`[lang="${fr ? 'en' : 'fr'}"]`)) el.remove();
+	if (fr) {
+		document.title = 'Annotate : des commentaires à même la page';
+		document.querySelector('meta[name="description"]')?.setAttribute('content', 'Annotate pose une couche de commentaires sur une vraie page web. Les réviseurs dessinent dessus ou choisissent un élément, puis écrivent leur commentaire. Les gens et les agents IA répondent dans le même fil.');
+	}
+	document.querySelector(`a[data-lang="${d.lang}"]`)?.setAttribute('aria-current', 'true');
+
+	// A click on a command copies it.
+	const said = document.getElementById('said');
+	const timers = new WeakMap();
+	document.addEventListener('click', async (e) => {
+		const btn = e.target instanceof Element ? e.target.closest('[data-copy]') : null;
+		if (!btn) return;
+		const text = btn.dataset.copy;
+		try {
+			await navigator.clipboard.writeText(text);
+		} catch {
+			// No clipboard access (an insecure address, a refusal): select the
+			// command so Ctrl+C takes it.
+			const range = document.createRange();
+			range.selectNodeContents(btn.querySelector('code') ?? btn);
+			getSelection()?.removeAllRanges();
+			getSelection()?.addRange(range);
+			said.textContent = fr ? 'Commande sélectionnée. Copiez-la avec Ctrl+C.' : 'Command selected. Copy it with Ctrl+C.';
+			return;
+		}
+		btn.setAttribute('data-copied', '');
+		said.textContent = fr ? 'Commande copiée.' : 'Command copied.';
+		clearTimeout(timers.get(btn));
+		timers.set(btn, setTimeout(() => { btn.removeAttribute('data-copied'); said.textContent = ''; }, 1800));
+	});
+
+	// Two parts of the page read the sandbox's room: the picture attached to
+	// pin 2, and one thread written out as the API returns it. Both follow
+	// what the visitor does in the widget.
+	const feed = document.getElementById('feed');
+	const shot = document.getElementById('shot');
+	let shotImg = null;
+	document.getElementById('feed-box')?.setAttribute('aria-label', fr ? "Un fil, tel que l'API le rend" : 'A thread, as the API returns it');
+	// The picture comes from the sandbox: the figure gets its image once one exists.
+	const picture = (url) => {
+		if (!shotImg) {
+			shotImg = new Image();
+			shotImg.alt = fr ? 'Le titre de cette page, avec la boîte que le réviseur a tracée autour.' : 'The headline of this page, with the box the reviewer drew around it.';
+			shotImg.addEventListener('load', () => { shotImg.width = shotImg.naturalWidth; shotImg.height = shotImg.naturalHeight; });
+			shot.append(shotImg);
+		}
+		if (shotImg.src !== url) { shotImg.removeAttribute('width'); shotImg.removeAttribute('height'); shotImg.src = url; }
+	};
+	const part = (cls, text) => {
+		const s = document.createElement('span');
+		if (cls) s.className = cls;
+		s.textContent = text;
+		return s;
+	};
+	const value = (v) => part('', JSON.stringify(v));
+	const pair = (key, v) => [part('k', `"${key}"`), part('p', ': '), value(v), part('p', ',')];
+	const who = (a) => [part('p', '{ '), part('k', '"name"'), part('p', ': '), value(a?.name ?? ''), part('p', ', '), part('k', '"role"'), part('p', ': '), value(a?.role ?? ''), part('p', ' }')];
+	const written = (c) => {
+		const out = [];
+		const add = (depth, parts) => out.push({ depth, parts });
+		if (!c) { add(0, [part('p', '[]')]); return out; }
+		const replies = c.replies ?? [];
+		add(0, [part('p', '{')]);
+		add(1, pair('num', c.num));
+		add(1, [part('k', '"author"'), part('p', ': '), ...who(c.author), part('p', ',')]);
+		add(1, pair('text', c.text));
+		if (c.anchor?.id) add(1, [part('k', '"anchor"'), part('p', ': { '), part('k', '"id"'), part('p', ': '), value(c.anchor.id), part('p', ' },')]);
+		add(1, pair('hasShot', !!c.hasShot));
+		add(1, pair('resolved', !!c.resolved));
+		add(1, [part('k', '"replies"'), part('p', replies.length ? ': [' : ': []')]);
+		replies.forEach((r, i) => add(2, [part('p', '{ '), part('k', '"author"'), part('p', ': '), ...who(r.author), part('p', ', '), part('k', '"text"'), part('p', ': '), value(r.text), part('p', i < replies.length - 1 ? ' },' : ' }')]));
+		if (replies.length) add(1, [part('p', ']')]);
+		add(0, [part('p', '}')]);
+		return out;
+	};
+	let before = null;
+	const render = () => {
+		const room = window.annotateSandbox;
+		if (!room || !feed) return;
+		const all = room.comments();
+		const two = all.find((c) => c.num === 2);
+		const c = two ?? all.find((x) => !x.resolved) ?? all[0];
+		const now = new Set();
+		feed.replaceChildren(...written(c).map(({ depth, parts }) => {
+			const ln = document.createElement('div');
+			ln.className = 'ln';
+			ln.style.setProperty('--d', depth);
+			ln.append(...parts);
+			// A line counts as new by its words: the comma a later reply adds
+			// after it does not make it one.
+			const key = depth + ln.textContent.replace(/,$/, '');
+			now.add(key);
+			if (before && !before.has(key)) ln.classList.add('new');
+			return ln;
+		}));
+		before = now;
+		for (const n of document.querySelectorAll('[data-thread-num]')) n.textContent = c ? c.num : 2;
+		const url = two ? room.shot(two.id) : null;
+		if (shot) {
+			if (url) picture(url);
+			shot.hidden = !url;
+			for (const n of document.querySelectorAll('[data-shot-line]')) n.hidden = !url;
+		}
+	};
+	addEventListener('annotate-sandbox:change', render);
+	render();
+})();
+</script>
+</body>
+</html>

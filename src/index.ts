@@ -1117,7 +1117,7 @@ const DASHBOARD_HTML = `<!doctype html>
 	.empty{padding:60px;text-align:center;color:#6B6A72}
 	.url{font-size:12px;color:#6B6A72;margin-top:3px;word-break:break-all}
 </style></head><body><div class="wrap">
-<h1>Annotate</h1><p class="sub">Open feedback across all client pages</p>
+<h1>Annotate</h1><p class="sub">Open feedback across all client pages · <a href="/about/">What Annotate does</a></p>
 <div id="out">Loading…</div>
 <script>
 (async () => {
