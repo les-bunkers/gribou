@@ -60,7 +60,7 @@ export function loadConfig() {
 		throw new Error(`annotate.config.json is not valid JSON: ${e.message}`);
 	}
 	const bad = [];
-	if (typeof cfg.hostname !== 'string' || !HOST_RE.test(cfg.hostname)) bad.push('hostname: a bare host name such as annotate.example.com (no https://, no path)');
+	if (typeof cfg.hostname !== 'string' || !HOST_RE.test(cfg.hostname)) bad.push('hostname: a bare host name such as gribou.example.com (no https://, no path)');
 	if (!isStrings(cfg.owners) || !cfg.owners.length || cfg.owners.some((e) => !e.includes('@'))) bad.push('owners: a list with at least one email');
 	const access = cfg.access ?? {};
 	if (typeof access !== 'object' || [access.teamDomain, access.aud].some((v) => v !== undefined && typeof v !== 'string')) bad.push('access: { "teamDomain": "…", "aud": "…" }');

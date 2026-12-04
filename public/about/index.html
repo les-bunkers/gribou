@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Annotate: feedback that lives on the page</title>
-<meta name="description" content="Annotate puts a feedback layer on a live web page. Reviewers draw on it or pick an element, then write a comment. People and AI agents answer in the same thread.">
+<title>Gribou: feedback that lives on the page</title>
+<meta name="description" content="Gribou puts a feedback layer on a live web page. Reviewers draw on it or pick an element, then write a comment. People and AI agents answer in the same thread.">
 <meta name="color-scheme" content="light">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'%3E%3Ccircle cx='24' cy='24' r='24' fill='%2317161B'/%3E%3Cg transform='translate(11 13)' fill='none' stroke='%23fff' stroke-width='2.25' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 20h9'/%3E%3Cpath d='M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z'/%3E%3C/g%3E%3Ccircle cx='38' cy='10' r='5' fill='%23FF4D2E'/%3E%3C/svg%3E">
 <link rel="preload" href="/fonts/allo-1.1.0/AlloVariableFriendly.woff2" as="font" type="font/woff2" crossorigin>
@@ -238,12 +238,12 @@ h3 + .t{margin-top:10px}
 <body>
 <div class="wrap">
 	<header class="top">
-		<a class="brand" href="/about/" aria-label="Annotate">
+		<a class="brand" href="/about/" aria-label="Gribou">
 			<svg data-paint viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="24" fill="#17161B"/><g transform="translate(11 13)" fill="none" stroke="#fff" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></g><circle cx="38" cy="10" r="5" fill="#FF4D2E"/></svg>
-			<span>Annotate</span>
+			<span>Gribou</span>
 		</a>
-		<nav class="nav" aria-label="Annotate">
-			<a href="https://github.com/les-bunkers/annotate">GitHub</a>
+		<nav class="nav" aria-label="Gribou">
+			<a href="https://github.com/les-bunkers/gribou">GitHub</a>
 			<span class="langs">
 				<a href="?lang=fr" data-lang="fr" hreflang="fr" aria-label="Français">FR</a>
 				<span aria-hidden="true">/</span>
@@ -259,12 +259,12 @@ h3 + .t{margin-top:10px}
 				<span lang="fr"><span class="l">Des commentaires</span> <span class="l">à même la page.</span></span>
 			</h1>
 			<p class="lede" data-annotate-id="hero:lede">
-				<span lang="en">Annotate puts a feedback layer on a live web page. Reviewers draw on it or pick an element, then write a comment. People and AI agents answer in <span class="nb" data-annotate-id="hero:same-thread">the same thread.</span></span>
-				<span lang="fr">Annotate pose une couche de commentaires sur une vraie page web. Les réviseurs dessinent dessus ou choisissent un élément, puis écrivent leur commentaire. Les gens et les agents IA répondent dans <span class="nb" data-annotate-id="hero:same-thread">le même fil.</span></span>
+				<span lang="en">Gribou puts a feedback layer on a live web page. Reviewers draw on it or pick an element, then write a comment. People and AI agents answer in <span class="nb" data-annotate-id="hero:same-thread">the same thread.</span></span>
+				<span lang="fr">Gribou pose une couche de commentaires sur une vraie page web. Les réviseurs dessinent dessus ou choisissent un élément, puis écrivent leur commentaire. Les gens et les agents IA répondent dans <span class="nb" data-annotate-id="hero:same-thread">le même fil.</span></span>
 			</p>
 			<div class="act">
-			<button class="cmd" type="button" data-copy="git clone https://github.com/les-bunkers/annotate.git" data-annotate-id="hero:clone" data-paint="box">
-				<code>git clone https://github.com/<wbr><span class="nb">les-bunkers/</span><wbr>annotate.git</code>
+			<button class="cmd" type="button" data-copy="git clone https://github.com/les-bunkers/gribou.git" data-annotate-id="hero:clone" data-paint="box">
+				<code>git clone https://github.com/<wbr><span class="nb">les-bunkers/</span><wbr>gribou.git</code>
 				<span class="cmd-icon" aria-hidden="true">
 					<svg class="copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="11" height="11" rx="2.5"/><path d="M5 15V6.5A2.5 2.5 0 0 1 7.5 4H15"/></svg>
 					<svg class="done" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
@@ -291,8 +291,8 @@ h3 + .t{margin-top:10px}
 					<dl class="facts">
 						<div data-annotate-id="mark:pin">
 							<dt><span lang="en">The pin</span><span lang="fr">L'épingle</span></dt>
-							<dd lang="en">Pin 2 is tied to the headline of this page through a <code>data-annotate-id</code> attribute, so it follows the headline when the layout changes. Narrow the window to see it move. On markup without the attribute, Annotate works out an anchor from the structure of the page.</dd>
-							<dd lang="fr">L'épingle 2 est rattachée au titre de cette page par un attribut <code>data-annotate-id</code> : elle suit le titre quand la mise en page change. Rétrécissez la fenêtre pour la voir bouger. Là où l'attribut manque, Annotate calcule un ancrage à partir de la structure de la page.</dd>
+							<dd lang="en">Pin 2 is tied to the headline of this page through a <code>data-annotate-id</code> attribute, so it follows the headline when the layout changes. Narrow the window to see it move. On markup without the attribute, Gribou works out an anchor from the structure of the page.</dd>
+							<dd lang="fr">L'épingle 2 est rattachée au titre de cette page par un attribut <code>data-annotate-id</code> : elle suit le titre quand la mise en page change. Rétrécissez la fenêtre pour la voir bouger. Là où l'attribut manque, Gribou calcule un ancrage à partir de la structure de la page.</dd>
 						</div>
 						<div data-annotate-id="mark:screenshot">
 							<dt><span lang="en">The screenshot</span><span lang="fr">La capture d'écran</span></dt>
@@ -369,8 +369,8 @@ h3 + .t{margin-top:10px}
 							<p class="t" lang="en">Local mode is for one person and their AI agent. You need Node 22 or later, and no account. The server listens on <code>http://127.0.0.1:8790</code> and keeps comments and screenshots on disk. Dictation and image upload need Cloudflare services, so both are off in this mode.</p>
 							<p class="t" lang="fr">Le mode local sert une personne et son agent IA. Il vous faut Node 22 ou plus récent, et aucun compte. Le serveur écoute sur <code>http://127.0.0.1:8790</code> et garde les commentaires et les captures d'écran sur le disque. La dictée et le téléversement d'images dépendent de services Cloudflare : les deux sont désactivés dans ce mode.</p>
 						</div>
-						<button class="cmd lines" type="button" data-copy="git clone https://github.com/les-bunkers/annotate.git&#10;cd annotate&#10;npm install&#10;npm run local">
-							<code><span>git clone https://github.com/<wbr><span class="nb">les-bunkers/</span><wbr>annotate.git</span><span>cd annotate</span><span>npm install</span><span>npm run local</span></code>
+						<button class="cmd lines" type="button" data-copy="git clone https://github.com/les-bunkers/gribou.git&#10;cd gribou&#10;npm install&#10;npm run local">
+							<code><span>git clone https://github.com/<wbr><span class="nb">les-bunkers/</span><wbr>gribou.git</span><span>cd gribou</span><span>npm install</span><span>npm run local</span></code>
 							<span class="cmd-icon" aria-hidden="true">
 								<svg class="copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="11" height="11" rx="2.5"/><path d="M5 15V6.5A2.5 2.5 0 0 1 7.5 4H15"/></svg>
 								<svg class="done" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
@@ -395,8 +395,8 @@ h3 + .t{margin-top:10px}
 								<span class="sr" lang="en">Copy the commands</span>
 								<span class="sr" lang="fr">Copier les commandes</span>
 							</button>
-							<p class="t small" lang="en">The first deploy ends with these two commands. <a href="https://github.com/les-bunkers/annotate#deploy-on-cloudflare">The README gives the steps that come before.</a></p>
-							<p class="t small" lang="fr">Le premier déploiement se termine par ces deux commandes. <a href="https://github.com/les-bunkers/annotate#deploy-on-cloudflare">Le README donne les étapes qui précèdent.</a></p>
+							<p class="t small" lang="en">The first deploy ends with these two commands. <a href="https://github.com/les-bunkers/gribou#deploy-on-cloudflare">The README gives the steps that come before.</a></p>
+							<p class="t small" lang="fr">Le premier déploiement se termine par ces deux commandes. <a href="https://github.com/les-bunkers/gribou#deploy-on-cloudflare">Le README donne les étapes qui précèdent.</a></p>
 						</div>
 					</div>
 				</div>
@@ -409,8 +409,8 @@ h3 + .t{margin-top:10px}
 						<span lang="fr">Une balise le met sur une page.</span>
 					</h2>
 					<div>
-						<button class="cmd lines" type="button" data-annotate-id="tag:code" data-paint="box" data-copy="&lt;script src=&quot;https://annotate.example.com/widget.js&quot; data-room=&quot;client-page-slug&quot; defer&gt;&lt;/script&gt;">
-							<code><span>&lt;script src="https://<wbr>annotate.example.com/<wbr>widget.js" <span class="nb">data-room="client-page-slug"</span> defer&gt;&lt;/script&gt;</span></code>
+						<button class="cmd lines" type="button" data-annotate-id="tag:code" data-paint="box" data-copy="&lt;script src=&quot;https://gribou.example.com/widget.js&quot; data-room=&quot;client-page-slug&quot; defer&gt;&lt;/script&gt;">
+							<code><span>&lt;script src="https://<wbr>gribou.example.com/<wbr>widget.js" <span class="nb">data-room="client-page-slug"</span> defer&gt;&lt;/script&gt;</span></code>
 							<span class="cmd-icon" aria-hidden="true">
 								<svg class="copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="11" height="11" rx="2.5"/><path d="M5 15V6.5A2.5 2.5 0 0 1 7.5 4H15"/></svg>
 								<svg class="done" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
@@ -429,9 +429,9 @@ h3 + .t{margin-top:10px}
 	</main>
 
 	<footer class="foot">
-		<p lang="en">Annotate is open source under the MIT licence. La Tranchée built it and uses it to review pages with its clients. The typeface is <a href="https://allo.joshpuckett.me">Allo</a> by Josh Puckett, under the SIL Open Font License 1.1.</p>
-		<p lang="fr">Annotate est un logiciel libre sous licence MIT. La Tranchée l'a construit et s'en sert pour réviser des pages avec ses clients. Le caractère est <a href="https://allo.joshpuckett.me">Allo</a>, de Josh Puckett, sous licence SIL Open Font 1.1.</p>
-		<nav aria-label="Links"><a href="https://github.com/les-bunkers/annotate">GitHub</a><a href="https://github.com/les-bunkers/annotate#readme">README</a></nav>
+		<p lang="en">Gribou is open source under the MIT licence. La Tranchée built it and uses it to review pages with its clients. The typeface is <a href="https://allo.joshpuckett.me">Allo</a> by Josh Puckett, under the SIL Open Font License 1.1.</p>
+		<p lang="fr">Gribou est un logiciel libre sous licence MIT. La Tranchée l'a construit et s'en sert pour réviser des pages avec ses clients. Le caractère est <a href="https://allo.joshpuckett.me">Allo</a>, de Josh Puckett, sous licence SIL Open Font 1.1.</p>
+		<nav aria-label="Links"><a href="https://github.com/les-bunkers/gribou">GitHub</a><a href="https://github.com/les-bunkers/gribou#readme">README</a></nav>
 	</footer>
 </div>
 
@@ -445,8 +445,8 @@ h3 + .t{margin-top:10px}
 	// exists once, and a screenshot draws what the visitor reads.
 	for (const el of document.body.querySelectorAll(`[lang="${fr ? 'en' : 'fr'}"]`)) el.remove();
 	if (fr) {
-		document.title = 'Annotate : des commentaires à même la page';
-		document.querySelector('meta[name="description"]')?.setAttribute('content', 'Annotate pose une couche de commentaires sur une vraie page web. Les réviseurs dessinent dessus ou choisissent un élément, puis écrivent leur commentaire. Les gens et les agents IA répondent dans le même fil.');
+		document.title = 'Gribou : des commentaires à même la page';
+		document.querySelector('meta[name="description"]')?.setAttribute('content', 'Gribou pose une couche de commentaires sur une vraie page web. Les réviseurs dessinent dessus ou choisissent un élément, puis écrivent leur commentaire. Les gens et les agents IA répondent dans le même fil.');
 	}
 	document.querySelector(`a[data-lang="${d.lang}"]`)?.setAttribute('aria-current', 'true');
 

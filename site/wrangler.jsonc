@@ -1,0 +1,20 @@
+// gribou.dev, the project's home: the explainer page and the files it loads,
+// served by a small Worker of its own, apart from any Gribou server.
+// `npm run site` builds site/dist; `npm run site:deploy` builds and deploys
+// (with the account in annotate.config.json, else CLOUDFLARE_ACCOUNT_ID).
+{
+	"$schema": "../node_modules/wrangler/config-schema.json",
+	"name": "gribou-site",
+	"main": "worker.js",
+	"compatibility_date": "2026-07-31",
+	"assets": {
+		"directory": "./dist",
+		"binding": "ASSETS",
+		"run_worker_first": true
+	},
+	"routes": [
+		{ "pattern": "gribou.dev", "custom_domain": true },
+		{ "pattern": "www.gribou.dev", "custom_domain": true }
+	],
+	"workers_dev": false
+}

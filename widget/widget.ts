@@ -1,4 +1,4 @@
-// Annotate widget — drop into any page with:
+// Gribou widget — drop into any page with:
 //   <script src="https://<worker>/widget.js" data-room="client-page" defer></script>
 // Reviewers sign in through Cloudflare Access (email code); the Worker's session
 // token lives in localStorage per page origin.
@@ -6,7 +6,7 @@
 // (#item=<slug>) adds data-view="hash": comments and drafts are then per item.
 //
 // Built twice (scripts/build-widget.mjs): the tag build above, and the extension build
-// (EXT), which the Annotate extension runs as a content script on any page
+// (EXT), which the Gribou extension runs as a content script on any page
 // while its toolbar toggle is on (extension/background.js). The extension
 // build lives in the extension's isolated world: one sign-in in chrome.storage
 // serves every site, and the page's own scripts never see the token.
@@ -655,7 +655,7 @@ function diffHTML(before: string, after: string): string {
 }
 
 // ---------- Typeface ----------
-// Allo by Josh Puckett (SIL Open Font License 1.1), served by the Annotate
+// Allo by Josh Puckett (SIL Open Font License 1.1), served by the Gribou
 // server from /fonts. A @font-face rule inside a shadow root registers
 // nothing, so the face joins the page's own font set, under a family name no
 // page uses. The host gets data-font="allo" once the file has loaded: the
@@ -663,7 +663,7 @@ function diffHTML(before: string, after: string): string {
 // system face, which shows until then, and for good on a page whose policy
 // (CSP font-src) leaves this server out. That policy only reaches the tag
 // build: the extension build loads the file from its isolated world.
-const FONT_FAMILY = 'Annotate Allo';
+const FONT_FAMILY = 'Gribou Allo';
 const FONT_URL = `${ORIGIN}/fonts/allo-1.1.0/AlloVariableFriendly.woff2`;
 function loadFont(root: HTMLElement, win: Window = window): void {
 	try {
@@ -3166,7 +3166,7 @@ function restCopy(btn: HTMLElement): void {
 function aiSetup(token: string, exp: number): string {
 	const owner = me?.role === 'owner';
 	return [
-		`You can read and answer reviewer feedback left with Annotate (pen comments) on ${location.href.split('#')[0]}.`,
+		`You can read and answer reviewer feedback left with Gribou (pen comments) on ${location.href.split('#')[0]}.`,
 		'',
 		`Token (secret, expires ${new Date(exp * 1000).toLocaleDateString()}): ${token}`,
 		`API: ${ORIGIN}/api`,
@@ -4542,7 +4542,7 @@ $('#f-clear').addEventListener('click', clearFilters);
 // so the shot holds the exact pixels the reviewer saw: stuck sticky headers,
 // fixed bars, video, canvas, cross-origin iframes. Chrome asks on every
 // getDisplayMedia call, so one stream opens with comment mode and lives until
-// the comment stack closes. The Annotate Capture extension, when installed,
+// the comment stack closes. The Gribou Capture extension, when installed,
 // replaces the stream (no prompt). Mobile, Firefox, Safari, or a declined
 // prompt fall back to the DOM re-render further down.
 interface ViewShot { canvas: HTMLCanvasElement; scrollX: number; scrollY: number; scale: number }
@@ -4564,7 +4564,7 @@ function captureDeclined(set?: boolean): boolean {
 	} catch { return captureRefused; }
 }
 
-// The Annotate extension (repo extension/) shoots the visible tab with
+// The Gribou extension (repo extension/) shoots the visible tab with
 // chrome.tabs.captureVisibleTab: same pixels, no share prompt, no sharing bar.
 // Its bridge answers a hello on this window; once it has, the widget never
 // opens a getDisplayMedia stream. The extension build asks the service worker

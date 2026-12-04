@@ -2,7 +2,7 @@
 // everything it would send to a server is answered here, in memory:
 //
 //   - localStorage and sessionStorage are swapped for in-memory stand-ins, so a
-//     real session on this Annotate server is never read, changed or removed;
+//     real session on this Gribou server is never read, changed or removed;
 //   - every request to /api/* on this origin is answered from a store that
 //     lives in this tab and is gone at the next load;
 //   - the live feed (WebSocket) is a stand-in that only tells the widget to

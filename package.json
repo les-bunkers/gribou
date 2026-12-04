@@ -1,5 +1,5 @@
 {
-  "name": "annotate",
+  "name": "gribou",
   "version": "1.0.0",
   "private": true,
   "description": "Feedback widget for any web page: draw on the live page, comment, discuss. Cloudflare Worker + Durable Objects + R2 with sign-in through Cloudflare Access, or the same Worker on your own computer.",
@@ -13,6 +13,8 @@
     "local": "node scripts/local.mjs",
     "dev": "npm run config && npm run build && wrangler dev",
     "deploy": "npm run config && npm run build && wrangler deploy",
+    "site": "node scripts/build-site.mjs",
+    "site:deploy": "node scripts/build-site.mjs --deploy",
     "leaks": "node scripts/leak-check.mjs"
   },
   "devDependencies": {

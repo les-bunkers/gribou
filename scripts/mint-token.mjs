@@ -1,4 +1,4 @@
-// Signs an Annotate session token on this computer, so a script or an AI agent
+// Signs an Gribou session token on this computer, so a script or an AI agent
 // can call the API without the sign-in page.
 //
 //   node scripts/mint-token.mjs                 # an owner agent on the deployed server, 1 day

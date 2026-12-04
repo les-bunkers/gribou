@@ -1,5 +1,5 @@
-// Annotate Capture bridge, in the extension's isolated world on the top frame
-// of the origins listed in manifest.json. The page's Annotate widget talks to
+// Gribou Capture bridge, in the extension's isolated world on the top frame
+// of the origins listed in manifest.json. The page's Gribou widget talks to
 // it over window.postMessage:
 //   page → bridge  {type:'annotate:capture-hello'}          bridge → page  {type:'annotate:capture-ready', version}
 //   page → bridge  {type:'annotate:capture', id}             bridge → page  {type:'annotate:captured', id, dataUrl|null, error?}

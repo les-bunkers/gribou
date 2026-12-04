@@ -1,4 +1,4 @@
-// What every Annotate server shares: the Worker, its bindings, and the names of
+// What every Gribou server shares: the Worker, its bindings, and the names of
 // its settings. A deployment's own values (host name, owners, Access ids) are in
 // annotate.config.json; scripts/config.mjs writes wrangler.jsonc from the two.
 // `npm run local` writes local/wrangler.jsonc from this file too.

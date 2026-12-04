@@ -1,12 +1,14 @@
-# Annotate
+# Gribou
 
-Annotate puts a feedback layer on a live web page. A reviewer draws on the page or picks an element, writes a comment, and the mark becomes a numbered pin with a screenshot and a thread. Everyone on the page sees new comments as they arrive, and an AI agent can read the same threads through the API and answer them.
+Gribou puts a feedback layer on a live web page. A reviewer draws on the page or picks an element, writes a comment, and the mark becomes a numbered pin with a screenshot and a thread. Everyone on the page sees new comments as they arrive, and an AI agent can read the same threads through the API and answer them.
 
 It runs in two places. On your own computer, `npm run local` starts it without an account and keeps everything on disk, for one person and their AI agent ([Local mode](#local-mode)). On Cloudflare it serves a team from a Worker, with one Durable Object per page and R2 for the screenshots: people sign in with an email code through Cloudflare Access and are owners or reviewers ([Deploy on Cloudflare](#deploy-on-cloudflare)).
 
-Every server also shows Annotate at work, in English and French: open `/about/` on yours. The widget on that page runs in a sandbox on a staged review, and nothing a visitor draws or writes there is saved or sent.
+Every server also shows Gribou at work, in English and French: open `/about/` on yours, or see it at [gribou.dev](https://gribou.dev). The widget on that page runs in a sandbox on a staged review, and nothing a visitor draws or writes there is saved or sent.
 
-The examples below use `annotate.example.com`: put your own server's address there (`http://127.0.0.1:8790` in local mode).
+The name comes from *gribouiller*, French for to scribble. Until December 2026 the project was called Annotate, and its file names, HTML attributes, storage keys and Worker still say `annotate` so that servers and pages set up before the rename keep working.
+
+The examples below use `gribou.example.com`: put your own server's address there (`http://127.0.0.1:8790` in local mode).
 
 ## Contents
 
@@ -15,7 +17,7 @@ The examples below use `annotate.example.com`: put your own server's address the
 - [Embed on any page](#embed-on-any-page)
 - [The widget](#the-widget)
 - [Private comments and AI codes](#private-comments-and-ai-codes)
-- [Annotate extension (optional)](#annotate-extension-optional)
+- [Gribou extension (optional)](#gribou-extension-optional)
 - [API](#api)
 - [Architecture](#architecture)
 - [Deploy on Cloudflare](#deploy-on-cloudflare)
@@ -31,15 +33,15 @@ The examples below use `annotate.example.com`: put your own server's address the
 - **Video review.** Notes on a frame or a stretch of a video, timed to the millisecond and the frame number, with several marks on the frame.
 - **Private comments and AI codes.** A comment can be for its author and their AI alone. Anyone signed in can hand an AI agent a code that reads and answers the feedback.
 - **Dictation.** Speak a comment and Workers AI writes it down (deployed servers).
-- **An extension (optional).** Annotate on any page without a tag, and screenshots without the browser's share prompt.
+- **An extension (optional).** Comments on any page without a tag, and screenshots without the browser's share prompt.
 
 ## Local mode
 
-Local mode runs Annotate on one computer, for the person who works there and their AI agent. It is the same Worker, started by wrangler's local runtime. Rooms and screenshots are stored on disk, nothing is deployed, and no Cloudflare account is needed. It asks for Node 22 or later.
+Local mode runs Gribou on one computer, for the person who works there and their AI agent. It is the same Worker, started by wrangler's local runtime. Rooms and screenshots are stored on disk, nothing is deployed, and no Cloudflare account is needed. It asks for Node 22 or later.
 
 ```bash
-git clone https://github.com/les-bunkers/annotate.git
-cd annotate
+git clone https://github.com/les-bunkers/gribou.git
+cd gribou
 npm install
 npm run local
 ```
@@ -47,7 +49,7 @@ npm run local
 The server listens on `http://127.0.0.1:8790` and prints the lines below. Open that address for the dashboard and sign in there. No email code is asked: whoever opens the server at a loopback address on this computer is its owner. The name and email come from `git config` on the first run.
 
 ```
-Annotate, local mode
+Gribou, local mode
   Server   http://127.0.0.1:8790  (the dashboard; sign in there)
   You      Your Name <you@example.com>, owner
   Data     local/data
@@ -81,7 +83,7 @@ Everything sits in `local/`, which git ignores.
 | `local/config.json` | your name, your email and the port, kept from run to run |
 | `local/wrangler.jsonc` | the local Worker's config, written again at every start |
 
-`npm run local -- --port=8800 --email=me@example.com --name="My Name"` changes the port and the person. `--extension` also builds the [extension](#annotate-extension-optional) against the local server, into `local/extension`.
+`npm run local -- --port=8800 --email=me@example.com --name="My Name"` changes the port and the person. `--extension` also builds the [extension](#gribou-extension-optional) against the local server, into `local/extension`.
 
 ### What it trusts
 
@@ -90,7 +92,7 @@ The server listens on `127.0.0.1` alone, so other machines cannot reach it. It g
 ## Embed on any page
 
 ```html
-<script src="https://annotate.example.com/widget.js" data-room="client-page-slug" defer></script>
+<script src="https://gribou.example.com/widget.js" data-room="client-page-slug" defer></script>
 ```
 
 `data-room` names the comment room (one Durable Object per room). Omit it to derive the room from the page's host + path. Add the tag to the page's HTML: the widget shows one round button (the FAB) in the lower left, and visitors who never click it see nothing else. The button can be dragged anywhere on the screen, and its place is remembered per site (`annotate_fab_pos` in `localStorage`).
@@ -101,7 +103,7 @@ A room holds the feedback of exactly one page, identified by lowercase host + pa
 
 ### Feedback that follows an element
 
-Add `data-annotate-id="email:N02"` to a movable interface element when feedback should follow that element through layout changes, graph movement, or zoom. Annotate stores the element rectangle with the comment and repositions its ink and pin against the current rectangle. An anchored comment whose element is absent from the DOM stays hidden (it belongs to another view of a SPA): it never falls back to raw page coordinates on top of unrelated content. A mark on untagged markup gets a generated anchor (`css:` plus a CSS path to the block under the pointer), so its ink follows that block too. When that path no longer resolves, the comment falls back to its stored page coordinates. Dispatch `annotate:layout` after canvas transforms so anchored feedback redraws immediately.
+Add `data-annotate-id="email:N02"` to a movable interface element when feedback should follow that element through layout changes, graph movement, or zoom. Gribou stores the element rectangle with the comment and repositions its ink and pin against the current rectangle. An anchored comment whose element is absent from the DOM stays hidden (it belongs to another view of a SPA): it never falls back to raw page coordinates on top of unrelated content. A mark on untagged markup gets a generated anchor (`css:` plus a CSS path to the block under the pointer), so its ink follows that block too. When that path no longer resolves, the comment falls back to its stored page coordinates. Dispatch `annotate:layout` after canvas transforms so anchored feedback redraws immediately.
 
 Every comment also records the `pageUrl` it was made on. The widget patches `history.pushState`/`replaceState` to follow client-side navigation into the new URL's room, and still renders ink, marks, and pins only when the current pathname matches the comment's `pageUrl` (a guard for comments filed before rooms were split).
 
@@ -189,7 +191,7 @@ A video note is a regular comment that carries `media: {id, t, kind, src?, durat
 
 ### Width mode
 
-The phone button at the top of the stack shows the page at a chosen width, with Annotate's tools beside it. The page loads again in a frame on the left of the window, and its media queries answer to the frame's width, as on a phone or a tablet of that size. A bar above the frame sets the width: 320, 390, 430, 768 and 1024, a field for any other number, and *Exit*. The handle on the frame's right edge drags the width, and the arrow keys change it by 10 px while the handle has the focus (50 with Shift). The width is kept per site under `annotate_stage_w` (390 at first, 240 at least) and never exceeds what the window can show. Width mode is kept per tab (`annotate_stage` in `sessionStorage`), so a reload comes back into it.
+The phone button at the top of the stack shows the page at a chosen width, with Gribou's tools beside it. The page loads again in a frame on the left of the window, and its media queries answer to the frame's width, as on a phone or a tablet of that size. A bar above the frame sets the width: 320, 390, 430, 768 and 1024, a field for any other number, and *Exit*. The handle on the frame's right edge drags the width, and the arrow keys change it by 10 px while the handle has the focus (50 with Shift). The width is kept per site under `annotate_stage_w` (390 at first, 240 at least) and never exceeds what the window can show. Width mode is kept per tab (`annotate_stage` in `sessionStorage`), so a reload comes back into it.
 
 The button stack, the tool bar, the tip, the comment box and the comments card stand in the empty part of the window, off the page. The comment box opens beside the page, level with its mark, and follows the mark while the page scrolls. The marks, the pins and the video review stay on the page inside the frame. Where the window leaves no room beside the page, the tools go back over it. The tool bar and the round button keep a separate place for width mode (`annotate_tools_pos_stage`, `annotate_fab_pos_stage`). A comment made there stores the width of the page in the frame as its `viewportW`, like a comment made on a phone.
 
@@ -211,11 +213,11 @@ The expand button in the comments card (or a click on any card's screenshot) ope
 
 The widget is set in [Allo](https://allo.joshpuckett.me) by Josh Puckett (SIL Open Font License 1.1), on every page and every device. The Worker serves one variable file, `public/fonts/allo-1.1.0/AlloVariableFriendly.woff2` (291 KB: weights 100 to 900, optical sizes, roundness fixed at 50), with the licence beside it. `public/_headers` gives `/fonts/*` two headers. `Access-Control-Allow-Origin: *` is there because the widget runs on other origins, and a browser refuses a cross-origin font without it. The cache header lasts a year and says `immutable`: the folder name carries the font's version, so a new version gets a new URL.
 
-A `@font-face` rule inside a shadow root registers nothing, so the widget adds the face to the page's own font set through the FontFace API, under the family name `Annotate Allo`. The system font shows first and Allo takes over when the file arrives. The host element then gets `data-font="allo"`, and Allo's settings apply from that moment: titles at weight 640, the serifed capital I (`cv04`), the dotted zero (`cv05`, which the font lets win over the slashed `zero`), figures of one width (`tnum`), fractions (`frac`: 1/2 or 16/9 become fractions, a date such as 11/14/2026 stays as typed) and typed arrows (`clig`: `->` becomes an arrow). The same tags do other things in a system font, and a system font has no 640, so the fallback keeps weight 600 and no features. `sups` and `subs` swap every figure they reach, so they stay off the running text and belong to `<sup>` and `<sub>`.
+A `@font-face` rule inside a shadow root registers nothing, so the widget adds the face to the page's own font set through the FontFace API, under the family name `Gribou Allo`. The system font shows first and Allo takes over when the file arrives. The host element then gets `data-font="allo"`, and Allo's settings apply from that moment: titles at weight 640, the serifed capital I (`cv04`), the dotted zero (`cv05`, which the font lets win over the slashed `zero`), figures of one width (`tnum`), fractions (`frac`: 1/2 or 16/9 become fractions, a date such as 11/14/2026 stays as typed) and typed arrows (`clig`: `->` becomes an arrow). The same tags do other things in a system font, and a system font has no 640, so the fallback keeps weight 600 and no features. `sups` and `subs` swap every figure they reach, so they stay off the running text and belong to `<sup>` and `<sub>`.
 
 Running text is weight 400 on a 1.45 line height (`--lh-body`). Titles are weight 640 on .98 (`--w-head`, `--lh-head`). Neither has letter spacing.
 
-A page whose Content Security Policy has a `font-src` without the Annotate server keeps the system font in the tag build, and the browser logs the blocked request in that page's console. The extension build loads the file from its isolated world, which the page's policy does not reach.
+A page whose Content Security Policy has a `font-src` without the Gribou server keeps the system font in the tag build, and the browser logs the blocked request in that page's console. The extension build loads the file from its isolated world, which the page's policy does not reach.
 
 ### Text settings stop at the widget's edge
 
@@ -239,13 +241,13 @@ Who "the author" is: a comment stores its `principal`, meaning the person behind
 
 The cog in the button stack opens the *AI code* card. Any signed-in person picks a lifetime (1/7/30/90 days, default 30) and generates a code: an agent token with their role, `principal` = their email, posting as "<name>'s AI" (`POST /api/agent-token {days}`, humans only). *Copy* copies the bare code, and *Copy setup for your AI* copies it together with the API base, this page's room, the family route, the reply/resolve/comment calls and the rule that private comments are instructions for it alone. The code is shown once and cleared when the card closes. *Revoke all my AI codes* (`POST /api/agent-token/revoke`, after a second click to confirm) bumps the person's epoch in the Registry. Every agent token carrying an older epoch then gets 401 (checked on each agent request). `scripts/mint-token.mjs` tokens carry no epoch and keep their fixed expiry. An owner agent minted there acts for the first owner in `annotate.config.json` unless `--principal=` says otherwise.
 
-## Annotate extension (optional)
+## Gribou extension (optional)
 
-`extension/` is a Manifest V3 Chrome/Edge extension with two jobs: Annotate on any page from a toolbar toggle, and silent screenshots.
+`extension/` is a Manifest V3 Chrome/Edge extension with two jobs: comments on any page from a toolbar toggle, and silent screenshots.
 
 ### Toolbar toggle
 
-Clicking the extension icon turns Annotate on or off for every page (badge `ON`, off by default). On, the service worker registers `extension/widget.js` (the widget's extension build) as a content script on every http(s) page except the Annotate server itself, and injects it once into tabs already open. Off, it unregisters the script, and widgets already on screen hide (they watch `enabled` in `chrome.storage.local`). The extension build runs in the extension's isolated world:
+Clicking the extension icon turns Gribou on or off for every page (badge `ON`, off by default). On, the service worker registers `extension/widget.js` (the widget's extension build) as a content script on every http(s) page except the Gribou server itself, and injects it once into tabs already open. Off, it unregisters the script, and widgets already on screen hide (they watch `enabled` in `chrome.storage.local`). The extension build runs in the extension's isolated world:
 - One sign-in for every site. The token lives in `chrome.storage.local`, never in the page's `localStorage`. The FAB sends `{type:'login'}`; the service worker runs `/auth/login` in a `chrome.identity.launchWebAuthFlow` popup that redirects to the extension's `chromiumapp.org` URL. The first sign-in shows the question page in that popup once (see Auth under Architecture). A 401 anywhere signs every tab out.
 - The page's scripts can't reach the token: the shadow root is closed, API calls and the WebSocket run from the isolated world, and screenshots load with the Authorization header and paint into a `<canvas>`. No `?token=` URL reaches the DOM or resource timing, and a strict page CSP (`img-src 'self'`, `connect-src 'self'`, `font-src 'self'`) blocks nothing.
 - Rooms: the widget sends `POST /api/resolve {room:'', url}`. The server answers with the room already bound to that URL, so a page that carries its own tag keeps its tag's room. A page never seen before gets a new room named after its URL (`127.0.0.1-8811-b.html`). When the page's own `<script … data-room>` tag is in the DOM, its slug is used.
@@ -296,7 +298,7 @@ The campaign, Mailchimp, items and room split/merge routes are described under [
 
 ## Architecture
 
-- **Worker** (`src/index.ts`): routes `/widget.js`, `/about/` (the page that explains Annotate, `public/about/`) and `/fonts/*` (static assets from `public/`, the font files with the headers in `public/_headers`), `/auth/login` (Access-gated identity), `/api/*` (comments, screenshots, WebSocket, `POST /api/transcribe` for dictation), `/` (owner dashboard). Served only on its custom domain (`workers_dev` off, so all traffic crosses the zone where Access can intercept). A comment POST takes optional `shape`, `media`, `el`, `styles`, `textEdit` and `marks` beside the stroke data; each one is truncated or dropped when malformed, so a comment always posts with whatever part is valid.
+- **Worker** (`src/index.ts`): routes `/widget.js`, `/about/` (the page that explains Gribou, `public/about/`) and `/fonts/*` (static assets from `public/`, the font files with the headers in `public/_headers`), `/auth/login` (Access-gated identity), `/api/*` (comments, screenshots, WebSocket, `POST /api/transcribe` for dictation), `/` (owner dashboard). Served only on its custom domain (`workers_dev` off, so all traffic crosses the zone where Access can intercept). A comment POST takes optional `shape`, `media`, `el`, `styles`, `textEdit` and `marks` beside the stroke data; each one is truncated or dropped when malformed, so a comment always posts with whatever part is valid.
 - **Widget** (`widget/widget.ts` + modules, bundled by `scripts/build-widget.mjs`): `shapes.ts` (arrow, box and pin geometry), `media.ts` (finding the page's videos, driving a file or a Stream player), `theater.ts` (the video player with its timeline and feed), `tweaks.ts` (the proposed-changes panel), `dictation.ts` (recording and the transcript), `history.ts` (the undo and redo steps of the comment being written), `extras.ts` (markup and styles of those parts), `types.ts`.
 - **`FeedbackRoom` DO** (`src/durable.ts`): one per page; SQLite tables for comments and replies; WebSocket hibernation broadcasts updates to connected widgets. Also holds campaign state for funnel-editor pages: a shared working draft (`campaign_draft`, optimistic concurrency via an integer revision: stale saves get 409 + the current draft), append-only saved versions (`campaign_versions`), and a published-version pointer (`meta` key `campaign_published`). Routes: `GET /api/rooms/<room>/campaign` (returns `draft`, the latest 12 `versions`, `published`, `publishedMeta`, the last 60 `events` and `mailchimp.links`), `GET …/campaign/draft` (the draft alone, for the re-check after a `campaign` message on the WebSocket), `POST …/campaign/draft` and `POST …/campaign/save` taking `{plan, baseRevision}` (save also appends version `vN`), and `POST …/campaign/publish` (owner-only) taking `{versionId}` to move the pointer; a legacy `{plan, baseRevision}` body still saves-and-points in one shot. All three take an optional `comment` (2000 chars at most). `POST …/campaign/notes {versionId, text}` attaches a note to a saved version, and `POST …/campaign/event {type: 'restore', versionId?}` logs a restore (any signed-in session). `POST …/campaign/approve` (any signed-in session) is the editor's Approve button: `{plan, baseRevision, emailId, comment?}`, where the plan's record for `emailId` must already carry `status: 'approved'`; it saves the plan as `vN`, points `published` at it, logs a save and a publish, and runs the Mailchimp mirror scoped to that message. A plan is a JSON object with an `emails` array; the Worker stores the rest as it comes. A request is capped at ~1.8 MB (SQLite per-value limit). `POST /api/rooms/<room>/images` (any signed-in session) takes raw image bytes (`Content-Type` png, jpeg, gif, webp or svg+xml, 10 MB max) and stores them in Cloudflare Images through the `IMAGES` binding (`env.IMAGES.hosted`, no API token), id `annotate/<room>/<first 32 hex of sha256>` so the same bytes answer with the existing image; it returns `{id, url, bytes}` with the public `imagedelivery.net/…/public` link. The funnel editor uploads pasted images there so plans carry links, never base64.
 - **Mailchimp bridge** (`src/mailchimp.ts`): rooms listed in the `MAILCHIMP_ROOMS` var (JSON, per-room `{audienceId, fromName, replyTo, titlePrefix?, accentColor?, segmentTags?}`) mirror their published plan into Mailchimp **draft** campaigns on every publish. A publish carrying `emailId` (sent by the editor when publishing from a message's Present view) narrows the mirror to that one message; otherwise every active email syncs. Each email-channel message gets its campaign created/updated (subject, preview text, recipients from `segmentTags` by 2-char id prefix, markdown body rendered to email HTML with merge tags passed through byte-exact); messages whose editor status is `scheduled`/`sent`, variate campaigns, and campaigns whose Mailchimp status is not `save` or `paused`, are never touched. An unlinked message first adopts an existing campaign whose Mailchimp title starts with its id before creating a new one. Links + sync results live in the room DO (`mailchimp_links`), returned under `mailchimp.links` in `GET …/campaign`; `POST …/campaign/mailchimp/link` (owner) links/unlinks a campaign id by hand. On demand, any signed-in session can `POST …/campaign/mailchimp/push` `{emailId?}` to mirror the shared working draft (one message, or all) into the draft campaigns without publishing, and `POST …/campaign/mailchimp/fetch` `{emailId}` for a read-only pull of the linked campaign's live subject/preview/status. Sending, scheduling, and deleting are structurally blocked (`MailchimpClient.call` rejects `/actions/` paths and DELETE), so the blast radius of any publish (including agent-token publishes minted for an owner email) is a stray draft. Needs the `MAILCHIMP_API_KEY` secret; sync results ride the publish response as `mailchimpSync`.
@@ -306,8 +308,8 @@ The campaign, Mailchimp, items and room split/merge routes are described under [
 - **Room merge**: the reverse, for an app that moved its views from paths to the hash (see hash views). `POST /api/admin/merge {room, moves: [{from, pageUrl}], dryRun?}` (owners; dry run unless `dryRun:false`; 1-50 moves) folds each named child room into its slug: comments land in the slug's room with `page_url` set to the given address (which must be on the slug's own page), replies and shots with them, then leave the child. Ids, authors, timestamps and resolution travel unchanged; a `#number` already used in the slug's room is renumbered; re-running is a no-op. The answer lists per move `{from, url, pageUrl, count, open, replies, shots}` or an `error`. `node scripts/merge-rooms.mjs --room=<slug> [--apply] [--origin=…]` plans it for a funnel editor campaign: every child room `<home>/<item-slug>` (or `<home>/<item-slug>/<version-hash>`) goes to `<home>/#item=<item-slug>`, anything else is listed as skipped. The dry run reads only, and works against a Worker that does not have the route yet (counts are then this token's view).
 - **R2** (`annotate-shots`): screenshots (full-viewport tab frames, or stroke crops from the fallback renderer), keyed `room/commentId.png`, and the proposed-changes picture at `room/commentId.after.png` (`POST`/`GET /api/rooms/<room>/shots/<id>.after.png`; the upload sets `afterShot` on the comment). Comment delete, room split and merge carry both keys.
 - **Auth**: widget redirects to `/auth/login`; a path-scoped Cloudflare Access application runs its email-code login first, then forwards the request with a signed identity JWT. `src/access.ts` verifies it against the team's public certs (never trust the bare header), the Worker mints its own HS256 token (14 d) returned via URL fragment; widget stores it in localStorage and sends `Authorization: Bearer`. No cookies, so no third-party-cookie trouble. [Local mode](#local-mode) has no Access in front: when the `LOCAL_MODE` var is `1` and the request names a loopback address, `/auth/login` signs in the person named by `LOCAL_USER_EMAIL` as an owner, and under any other host name it answers 403 (`src/local.ts`).
-- **Sign-in question** (`src/login.ts`): the token goes to the address in `redirect`, and anyone can build that link. On a site (origin) where this person has never signed in, `/auth/login` therefore answers with a page that names the site and the person, and sends nothing. Its Continue button returns with a value signed for that person and that origin, valid for 10 minutes; the Worker records the pair in the Registry and later sign-ins on that site go straight through. The page runs no script and cannot be framed. The Annotate server's own origin is never asked about. The extension's return address is asked about once, like a site. A `redirect` that is not http(s), or that carries a user name, is refused.
-- **Screenshots**: the shot is the reviewer's real view. With the **Annotate** extension installed (below), the widget takes it silently through `chrome.tabs.captureVisibleTab`. Without it, in Chromium desktop browsers, turning on comment mode asks once to share the current tab (`getDisplayMedia` with `preferCurrentTab`); the stream stays open while the comment stack is expanded and stops when it closes (or when the reviewer clicks Chrome's "Stop sharing"). When a draft completes (stroke released, Ctrl released, or text drag released), the widget turns itself transparent for a frame, grabs the tab frame, and only then opens the comment box. On post it bakes the ink and highlight into that frame and uploads the whole viewport as a PNG (≤ 1920 px wide, stepped down if it would exceed the 5 MB cap). Sticky headers, fixed bars, video, canvas and cross-origin iframes come out exactly as seen. Chrome shows its "sharing this tab" bar while the stream is live, which shortens the viewport by roughly one bar height. Mobile browsers, Firefox, Safari, and reviewers who decline the prompt (remembered for the browser-tab session) fall back to the old path: `modern-screenshot` re-renders the smallest element containing the stroke, crops around it, and bakes the ink in. That re-render puts sticky and fixed elements in their layout position, not their on-screen one.
+- **Sign-in question** (`src/login.ts`): the token goes to the address in `redirect`, and anyone can build that link. On a site (origin) where this person has never signed in, `/auth/login` therefore answers with a page that names the site and the person, and sends nothing. Its Continue button returns with a value signed for that person and that origin, valid for 10 minutes; the Worker records the pair in the Registry and later sign-ins on that site go straight through. The page runs no script and cannot be framed. The Gribou server's own origin is never asked about. The extension's return address is asked about once, like a site. A `redirect` that is not http(s), or that carries a user name, is refused.
+- **Screenshots**: the shot is the reviewer's real view. With the **Gribou** extension installed (below), the widget takes it silently through `chrome.tabs.captureVisibleTab`. Without it, in Chromium desktop browsers, turning on comment mode asks once to share the current tab (`getDisplayMedia` with `preferCurrentTab`); the stream stays open while the comment stack is expanded and stops when it closes (or when the reviewer clicks Chrome's "Stop sharing"). When a draft completes (stroke released, Ctrl released, or text drag released), the widget turns itself transparent for a frame, grabs the tab frame, and only then opens the comment box. On post it bakes the ink and highlight into that frame and uploads the whole viewport as a PNG (≤ 1920 px wide, stepped down if it would exceed the 5 MB cap). Sticky headers, fixed bars, video, canvas and cross-origin iframes come out exactly as seen. Chrome shows its "sharing this tab" bar while the stream is live, which shortens the viewport by roughly one bar height. Mobile browsers, Firefox, Safari, and reviewers who decline the prompt (remembered for the browser-tab session) fall back to the old path: `modern-screenshot` re-renders the smallest element containing the stroke, crops around it, and bakes the ink in. That re-render puts sticky and fixed elements in their layout position, not their on-screen one.
 - **Points format**: a comment's `points` is one stroke (`[x,y][]`, legacy and single-stroke) or several (`[x,y][][]`, Ctrl multi-stroke). Consumers should normalize: if `points[0][0]` is an array, it's a stroke list. Text-highlight comments store underline strokes here for compatibility.
 - **Comment payload extras**: `pageUrl` (the exact URL the comment was made on; the widget scopes rendering by its pathname, and by its `#item=` view on a hash-view page) and, for text highlights, `textAnchor: {selected, prefix?, suffix?, sectionText?, sectionId?}`. `sectionText` carries the whole enclosing block's text, so AI consumers get the full context without reading the shot; caps: selected 2000, prefix/suffix 300, sectionText 8000 chars.
 
@@ -336,12 +338,12 @@ The extension build, `scripts/split-rooms.mjs` and `scripts/merge-rooms.mjs` rea
 
 Who can sign in at all = the **Access policy** in the Zero Trust dashboard (emails / email domains). The Worker only assigns roles. Emails in `OWNER_EMAILS` are owners: they resolve and reopen public comments, delete any comment or reply, publish campaign versions, link Mailchimp campaigns, delete items, run the room split and merge, and see the dashboard. Everyone else the policy admits is a reviewer.
 
-The first time a person signs in on a site, Annotate names that site and asks before their session goes there (once per person and per site, see Sign-in question under Architecture). Their answer covers the whole origin: on a host that serves several people's pages from one origin, each of those pages can receive the session afterwards.
+The first time a person signs in on a site, Gribou names that site and asks before their session goes there (once per person and per site, see Sign-in question under Architecture). Their answer covers the whole origin: on a host that serves several people's pages from one origin, each of those pages can receive the session afterwards.
 
 ### Cloudflare Access setup (one-time)
 
 1. [one.dash.cloudflare.com](https://one.dash.cloudflare.com) → pick/create the Zero Trust team (free ≤ 50 users).
-2. Access → Applications → Add an application → **Self-hosted**. Domain: your Annotate hostname (`annotate.example.com`), path `auth/login`. Session duration: 24 h or more.
+2. Access → Applications → Add an application → **Self-hosted**. Domain: your Gribou hostname (`gribou.example.com`), path `auth/login`. Session duration: 24 h or more.
 3. Policy → Allow, include: the emails / email domains who may review (e.g. domain `example.com`, plus individual emails).
 4. Login method: One-time PIN is enough (on by default).
 5. Copy the application's **Audience (AUD) tag** and the team domain (`<team>.cloudflareaccess.com`) into `access.aud` / `access.teamDomain` in `annotate.config.json`, then deploy. Until both are set, `/auth/login` answers 503 and nobody can sign in.
@@ -352,7 +354,7 @@ The first time a person signs in on a site, Annotate names that site and asks be
 
 | Key | What |
 |---|---|
-| `hostname` | the host name the Worker is served on, on a zone of your Cloudflare account (`annotate.example.com`, without `https://`) |
+| `hostname` | the host name the Worker is served on, on a zone of your Cloudflare account (`gribou.example.com`, without `https://`) |
 | `owners` | the owners' emails (the Worker's `OWNER_EMAILS` var) |
 | `access.teamDomain` | the Zero Trust team domain, `<team>.cloudflareaccess.com` (`CF_TEAM_DOMAIN`) |
 | `access.aud` | the Access application's Audience (AUD) tag (`CF_ACCESS_AUD`) |
@@ -380,7 +382,10 @@ npm run check    # wrangler types + tsc
 npm test         # the sign-in flow and local mode, against the Worker in workerd
 npm run deploy   # write wrangler.jsonc, build the widget, deploy
 npm run leaks    # before a public push: deployment values in the tracked files
+npm run site     # build gribou.dev (the explainer page at the root) into site/dist
 ```
+
+`site/` holds gribou.dev, the project's home: a small Worker of its own (`site/worker.js`, `site/wrangler.jsonc`) that serves `public/about/` at the root with the widget and the fonts, and no API. `npm run site:deploy` builds and deploys it; a Gribou server does not need it.
 
 `npm run check` covers the Worker (`src/`). The widget is bundled by esbuild, which does not check types.
 
@@ -392,7 +397,7 @@ npm run leaks    # before a public push: deployment values in the tracked files
 
 ## Credits
 
-- Annotate was built at La Tranchée, which uses it to review pages with its clients.
+- Gribou was built at La Tranchée, which uses it to review pages with its clients.
 - Typeface: [Allo](https://allo.joshpuckett.me) by Josh Puckett, under the SIL Open Font License 1.1 (`public/fonts/allo-1.1.0/OFL.txt`, which also credits The Inter Project Authors).
 - [modern-screenshot](https://github.com/qq15725/modern-screenshot) renders the fallback screenshots, and [marked](https://github.com/markedjs/marked) turns message bodies into email HTML for the Mailchimp bridge.
 

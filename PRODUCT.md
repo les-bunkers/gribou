@@ -12,13 +12,13 @@ An existing codebase answers it. The server is a Cloudflare Worker in TypeScript
 
 ## Users
 
-- **Installers** (primary for any page that presents Annotate; confirmed 2026-12-03). Developers, agency owners and freelancers who review web pages with clients, with teammates or with an AI agent. They arrive from the repository or from a link someone sent, and they decide whether to clone it and run it.
+- **Installers** (primary for any page that presents Gribou; confirmed 2026-12-03). Developers, agency owners and freelancers who review web pages with clients, with teammates or with an AI agent. They arrive from the repository or from a link someone sent, and they decide whether to clone it and run it.
 - **Reviewers.** Clients and teammates who are asked to comment on a page. Many use the widget once, with no training, on a page they did not build.
 - **AI agents.** They read the same threads through the API and answer them, with a code a signed-in person hands them.
 
 ## Product Purpose
 
-Annotate puts a feedback layer on a live web page. A reviewer draws on the page or picks an element and writes a comment. The mark becomes a numbered pin with a screenshot and a thread, everyone on the page sees it arrive, and an AI agent can read and answer the thread. It replaces screenshots pasted into chat and long emails that describe where on the page something is wrong.
+Gribou puts a feedback layer on a live web page. A reviewer draws on the page or picks an element and writes a comment. The mark becomes a numbered pin with a screenshot and a thread, everyone on the page sees it arrive, and an AI agent can read and answer the thread. It replaces screenshots pasted into chat and long emails that describe where on the page something is wrong.
 
 ## Positioning
 
@@ -41,12 +41,12 @@ The comment lives on the page it is about, attached to the element, with a pictu
 - Width mode: the page reloaded in a frame at a chosen width, with the tools beside it.
 - Private comments, for their author and their AI alone.
 - Dictation and image upload exist on deployed servers only. Local mode answers 501 for both.
-- The page that explains Annotate ships inside Annotate (confirmed 2026-12-03): every server serves it, in local mode and on Cloudflare. It is written in French and in English, with a switch on the page (confirmed 2026-12-03).
+- The page that explains Gribou ships inside Gribou (confirmed 2026-12-03): every server serves it, in local mode and on Cloudflare. It is written in French and in English, with a switch on the page (confirmed 2026-12-03).
 - There is no hosted service to sign up for. A page must not suggest one.
 
 ## Brand Commitments
 
-- The name is Annotate.
+- The name is Gribou, from the French *gribouiller* (to scribble); its home is gribou.dev (decided 2026-12-04). It was called Annotate before. Internal identifiers keep `annotate` (storage keys, `data-annotate-*` attributes, `annotate.config.json`, the Worker name) so existing servers and pages keep working.
 - The icon is a dark disc with a white pen and an orange-red dot (`extension/icons/`).
 - The widget's look is the product's identity: its colours and type roles are the custom properties at `widget/widget.ts` (`:host{--accent…}`), and its typeface is Allo by Josh Puckett (`public/fonts/allo-1.1.0`, SIL Open Font License).
 - The voice of the README: plain sentences, the reader addressed directly, features named by what a person does with them.
@@ -60,7 +60,7 @@ The comment lives on the page it is about, attached to the element, with a pictu
 ## Product Principles
 
 - The page under review stays the subject. The tools sit beside the content and get out of the way.
-- A reviewer who has never seen Annotate must be able to leave a comment without instructions.
+- A reviewer who has never seen Gribou must be able to leave a comment without instructions.
 - People and AI agents get the same threads and the same rights model.
 - The installer keeps the data: their disk, or their Cloudflare account.
 - A feature is described by what it does on a real page, and shown doing it.

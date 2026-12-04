@@ -18,3 +18,8 @@ extension/manifest.json
 
 # Local mode (`npm run local`): its secret, its data, its extension build.
 local/
+
+# gribou.dev build (scripts/build-site.mjs).
+site/dist/
+# site/wrangler.jsonc is written by hand, unlike the root one.
+!site/wrangler.jsonc

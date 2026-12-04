@@ -472,25 +472,25 @@ export default {
 			// A server started by `npm run local` has no Access: see local.ts.
 			if (path === '/auth/login') {
 				const target = parseRedirect(url.searchParams.get('redirect') ?? url.origin + '/', url.origin);
-				if (!target) return htmlPage('Annotate', '<p>Invalid redirect.</p>', 400);
+				if (!target) return htmlPage('Gribou', '<p>Invalid redirect.</p>', 400);
 				let email: string | null;
 				let localName = '';
 				if (localMode(env)) {
 					// Local mode (local.ts): no Access. The person at this computer
 					// signs in, and only at this computer's own address.
 					if (!isLoopback(url)) {
-						return htmlPage('Annotate', '<p>This Annotate server runs in local mode. Open it at 127.0.0.1 or localhost, on the computer it runs on.</p>', 403);
+						return htmlPage('Gribou', '<p>This Gribou server runs in local mode. Open it at 127.0.0.1 or localhost, on the computer it runs on.</p>', 403);
 					}
 					({ email, name: localName } = localPerson(env));
 				} else {
 					if (!env.CF_TEAM_DOMAIN || !env.CF_ACCESS_AUD) {
-						return htmlPage('Annotate', '<p>Auth is not configured yet (missing Access team domain / AUD).</p>', 503);
+						return htmlPage('Gribou', '<p>Auth is not configured yet (missing Access team domain / AUD).</p>', 503);
 					}
 					email = await verifyAccessJwt(request, env.CF_TEAM_DOMAIN, env.CF_ACCESS_AUD);
 				}
 				if (!email) {
 					return htmlPage(
-						'Annotate — sign-in failed',
+						'Gribou — sign-in failed',
 						'<h2>Sign-in failed</h2><p>Your Access session could not be verified. Go back to the page you were reviewing and try again.</p>',
 						401
 					);
@@ -1091,7 +1091,7 @@ export default {
 			// ---------- Owner dashboard ----------
 			if (path === '/') return new Response(DASHBOARD_HTML, { headers: { 'Content-Type': 'text/html;charset=utf-8' } });
 
-			return htmlPage('Annotate', '<p>Not found.</p>', 404);
+			return htmlPage('Gribou', '<p>Not found.</p>', 404);
 		} catch (e) {
 			console.error(JSON.stringify({ message: 'unhandled error', path, error: e instanceof Error ? e.stack : String(e) }));
 			return withCors(request, json({ error: 'internal error' }, 500));
@@ -1101,7 +1101,7 @@ export default {
 
 const DASHBOARD_HTML = `<!doctype html>
 <html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Annotate — all pages</title>
+<title>Gribou — all pages</title>
 <style>
 	body{font-family:system-ui;margin:0;background:#F6F6F4;color:#17161B}
 	.wrap{max-width:760px;margin:0 auto;padding:48px 24px}
@@ -1117,7 +1117,7 @@ const DASHBOARD_HTML = `<!doctype html>
 	.empty{padding:60px;text-align:center;color:#6B6A72}
 	.url{font-size:12px;color:#6B6A72;margin-top:3px;word-break:break-all}
 </style></head><body><div class="wrap">
-<h1>Annotate</h1><p class="sub">Open feedback across all client pages · <a href="/about/">What Annotate does</a></p>
+<h1>Gribou</h1><p class="sub">Open feedback across all client pages · <a href="/about/">What Gribou does</a></p>
 <div id="out">Loading…</div>
 <script>
 (async () => {

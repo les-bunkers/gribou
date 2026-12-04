@@ -1,4 +1,4 @@
-// Annotate on this computer alone: the same Worker, run by wrangler's local
+// Gribou on this computer alone: the same Worker, run by wrangler's local
 // runtime, with its rooms and screenshots on disk in local/data. No Cloudflare
 // account and no deployment. The person at the keyboard is the owner, and an AI
 // agent on the same computer reads and answers through the API.
@@ -61,7 +61,7 @@ writeJsonc(configPath, config, 'Written by scripts/local.mjs from wrangler.base.
 
 await buildTag();
 if ('extension' in flags) {
-	await buildExtension({ origin, out: join(dir, 'extension'), name: 'Annotate (local)' });
+	await buildExtension({ origin, out: join(dir, 'extension'), name: 'Gribou (local)' });
 }
 
 const free = await new Promise((done) => {
@@ -75,7 +75,7 @@ if (!free) {
 }
 
 console.log(`
-Annotate, local mode
+Gribou, local mode
   Server   ${origin}  (the dashboard; sign in there)
   You      ${me.name} <${me.email}>, owner
   Data     local/data

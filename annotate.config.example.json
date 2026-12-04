@@ -1,5 +1,5 @@
 {
-	"hostname": "annotate.example.com",
+	"hostname": "gribou.example.com",
 	"owners": ["you@example.com"],
 	"access": {
 		"teamDomain": "yourteam.cloudflareaccess.com",

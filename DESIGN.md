@@ -1,5 +1,5 @@
 ---
-name: Annotate
+name: Gribou
 description: A feedback layer for live web pages; the explainer page shows itself under review.
 colors:
   ink: "#17161B"
@@ -132,17 +132,17 @@ components:
     rounded: "{rounded.image}"
 ---
 
-# Design System: Annotate
+# Design System: Gribou
 
 ## Overview
 
 **Creative North Star: "The Page Under Review"**
 
-The page is a white sheet of reading matter caught in the middle of its own review. Its own voice is quiet: near-black type in Allo, light and large for headings, regular for reading, one ink-black pill for each command. Everything loud on the page belongs to the review laid over it. The orange-red pins, dashed tinted boxes, pen loops and arrows come from the real Annotate widget, which runs on the page in a sandbox, and the page keeps that colour for them so the marks read as marks.
+The page is a white sheet of reading matter caught in the middle of its own review. Its own voice is quiet: near-black type in Allo, light and large for headings, regular for reading, one ink-black pill for each command. Everything loud on the page belongs to the review laid over it. The orange-red pins, dashed tinted boxes, pen loops and arrows come from the real Gribou widget, which runs on the page in a sandbox, and the page keeps that colour for them so the marks read as marks.
 
 Density is low and the measure is narrow. One column of at most 980 px carries the content; on a wide screen it moves left to leave 400 px for the widget's comments card, and it centres again when the card closes. Sections are separated by generous air and hairline rules, never by boxes. Headings sit light and tight against long, grey running text, and the only filled shapes the page itself draws are ink pills and ink blocks for commands and API output.
 
-Scope: this system covers the explainer page `public/about/` and future pages that present Annotate. The widget's own components (round button, tool stack, pins, comments card) are the product, styled in `widget/widget.ts`, and are not page components. The dashboard inside `src/index.ts` keeps its older styling and is out of scope.
+Scope: this system covers the explainer page `public/about/` and future pages that present Gribou. The widget's own components (round button, tool stack, pins, comments card) are the product, styled in `widget/widget.ts`, and are not page components. The dashboard inside `src/index.ts` keeps its older styling and is out of scope.
 
 **Key Characteristics:**
 - White paper, ink-black type, a single grey for running text.
@@ -157,7 +157,7 @@ Scope: this system covers the explainer page `public/about/` and future pages th
 A near-monochrome page whose only colour arrives as ink drawn on top of it.
 
 ### Primary
-- **Review Orange-Red** (`review-ink`): the widget's mark colour, shown on the page in pins, dashed boxes, pen loops, arrows and the widget's action buttons, and painted at 3.5 px with round caps into the staged screenshot by `sandbox.js`. The page's own CSS never applies it. The one sanctioned appearance outside review ink is the dot of the Annotate icon, a brand commitment.
+- **Review Orange-Red** (`review-ink`): the widget's mark colour, shown on the page in pins, dashed boxes, pen loops, arrows and the widget's action buttons, and painted at 3.5 px with round caps into the staged screenshot by `sandbox.js`. The page's own CSS never applies it. The one sanctioned appearance outside review ink is the dot of the Gribou icon, a brand commitment.
 
 ### Secondary
 - **Resolved Green** (`resolved`): marks a settled thread: the green box of resolved thread 1, the widget's resolved label and Resolve action. Like the orange-red, it is review state and never decoration.
@@ -190,7 +190,7 @@ A near-monochrome page whose only colour arrives as ink drawn on top of it.
 - **Body** (400, 18 px, line height 1.6, Body Grey): section text and fact descriptions, at most 34em. The page base is 17 px at 1.55.
 - **Body Small** (400, 16 px, line height 1.6): the sandbox note, captions under the feed, the footer.
 - **Label** (500, 18 px, line height 1.35, Ink): the term of a fact entry, and inline emphasis inside body text, which sets weight 500 in Ink rather than italics.
-- **Brand** (500, up to 33 px, tracking -0.015em): the word Annotate beside the icon.
+- **Brand** (500, up to 33 px, tracking -0.015em): the word Gribou beside the icon.
 - **Nav** (400, 17 px, tracking 0.012em): GitHub and the FR / EN switch.
 - **Mono** (command pill up to 20 px; command block 14 px at 1.75; API feed 13 px at 1.7; inline code 0.875em in Ink, never wrapped).
 

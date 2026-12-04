@@ -152,7 +152,7 @@ export function createStage(o: StageHooks): Stage {
 		say('');
 		o.loaded(frame);
 		bootTimer = setTimeout(() => {
-			if (frame && !document.getElementById(STAGE_UI_ID)) say('Annotate did not start inside the frame, so its tools are missing. Exit width mode and try again.');
+			if (frame && !document.getElementById(STAGE_UI_ID)) say('Gribou did not start inside the frame, so its tools are missing. Exit width mode and try again.');
 		}, 5000);
 	}
 	const onResize = (): void => setW(width, false);

@@ -1,13 +1,13 @@
 {
 	"manifest_version": 3,
-	"name": "Annotate",
+	"name": "Gribou",
 	"version": "1.1.0",
-	"description": "Annotate feedback on any page, toggled from the toolbar, with silent screenshots and one sign-in for every site.",
+	"description": "Feedback on any page, toggled from the toolbar, with silent screenshots and one sign-in for every site.",
 	"permissions": ["storage", "scripting", "identity"],
 	"host_permissions": ["<all_urls>"],
 	"background": { "service_worker": "background.js" },
 	"action": {
-		"default_title": "Annotate is off: click to turn it on",
+		"default_title": "Gribou is off: click to turn it on",
 		"default_icon": { "16": "icons/icon16.png", "48": "icons/icon48.png", "128": "icons/icon128.png" }
 	},
 	"content_scripts": [

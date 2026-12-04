@@ -19,7 +19,7 @@ export interface LoginTarget {
 	origin: string;
 	/** What the question shows: the host, with the scheme when it is not https. */
 	label: string;
-	/** The Annotate server itself (the dashboard's sign-in): never asked. */
+	/** The Gribou server itself (the dashboard's sign-in): never asked. */
 	self: boolean;
 	/** Set when the address is a browser extension's sign-in return URL. */
 	extensionId: string | null;
@@ -85,12 +85,12 @@ const PAGE_HEADERS = {
 };
 
 const PAGE_CSS = `
-@font-face{font-family:"Annotate Allo";src:url(/fonts/allo-1.1.0/AlloVariableFriendly.woff2) format("woff2");font-weight:100 900;font-display:swap}
+@font-face{font-family:"Gribou Allo";src:url(/fonts/allo-1.1.0/AlloVariableFriendly.woff2) format("woff2");font-weight:100 900;font-display:swap}
 :root{--bg:#F6F5F2;--ink:#17161B;--muted:#5F5E66;--site:#B8301A;--accent:#FF4D2E;--button:#D9381A;--button-hover:#BF3017;--ring:#17161B}
 @media (prefers-color-scheme:dark){:root{--bg:#17161B;--ink:#F4F3F0;--muted:#A9A8B0;--site:#FF8163;--button:#D9381A;--button-hover:#BF3017;--ring:#F4F3F0}}
 *{box-sizing:border-box}
 html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
-body{margin:0;background:var(--bg);color:var(--ink);font:400 17px/1.45 "Annotate Allo",system-ui,"Segoe UI",Roboto,sans-serif;-webkit-font-smoothing:antialiased}
+body{margin:0;background:var(--bg);color:var(--ink);font:400 17px/1.45 "Gribou Allo",system-ui,"Segoe UI",Roboto,sans-serif;-webkit-font-smoothing:antialiased}
 main{max-width:472px;margin:0 auto;padding:clamp(40px,13vh,128px) 24px 48px}
 .brand{display:flex;align-items:center;gap:10px;font-weight:600;font-size:15px;line-height:1}
 .disc{display:grid;place-items:center;width:28px;height:28px;border-radius:50%;background:var(--accent);color:#fff}
@@ -103,7 +103,7 @@ p{margin:20px 0 0;text-wrap:pretty}
 .id + p{margin-top:16px}
 b{font-weight:600;overflow-wrap:anywhere}
 form{margin:32px 0 0}
-button{appearance:none;border:0;border-radius:14px;background:var(--button);color:#fff;font:600 17px/1 "Annotate Allo",system-ui,"Segoe UI",Roboto,sans-serif;
+button{appearance:none;border:0;border-radius:14px;background:var(--button);color:#fff;font:600 17px/1 "Gribou Allo",system-ui,"Segoe UI",Roboto,sans-serif;
 	min-height:52px;padding:0 28px;cursor:pointer;scale:1;
 	transition:background-color .24s ease-out,scale .24s ease-out}
 button:hover{background:var(--button-hover);transition-duration:.16s}
@@ -123,18 +123,18 @@ export function confirmPage(target: LoginTarget, email: string, confirm: string,
 		? {
 			heading: 'Sign in from <span class="site">a browser extension?</span>',
 			id: `<p class="id">Extension ID ${esc(target.extensionId)}</p>`,
-			what: `You are signing in as ${who}. For ${days} days this extension can use Annotate as you: read comments and post in your name.`,
-			when: 'Continue only if you just pressed the Annotate button in your browser.',
-			note: 'Annotate asks once for each extension. If you did not start this, close this window.',
+			what: `You are signing in as ${who}. For ${days} days this extension can use Gribou as you: read comments and post in your name.`,
+			when: 'Continue only if you just pressed the Gribou button in your browser.',
+			note: 'Gribou asks once for each extension. If you did not start this, close this window.',
 		}
 		: {
 			// A long host is set smaller and may break after its dots, so the end
 			// of the name (the part that says whose site it is) stays in one piece.
 			heading: `Sign in on <span class="site${target.label.length > 24 ? ' long' : ''}">${esc(target.label).replace(/\./g, '.<wbr>')}?</span>`,
 			id: '',
-			what: `You are signing in as ${who}. For ${days} days this site can use Annotate as you: read comments and post in your name.`,
+			what: `You are signing in as ${who}. For ${days} days this site can use Gribou as you: read comments and post in your name.`,
 			when: 'Continue only if you opened that page yourself to leave feedback on it.',
-			note: 'Annotate asks once for each site. If a link you did not expect brought you here, close this tab.',
+			note: 'Gribou asks once for each site. If a link you did not expect brought you here, close this tab.',
 		};
 	const html = `<!doctype html>
 <html lang="en">
@@ -142,12 +142,12 @@ export function confirmPage(target: LoginTarget, email: string, confirm: string,
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="color-scheme" content="light dark">
-<title>Sign in to Annotate</title>
+<title>Sign in to Gribou</title>
 <style>${PAGE_CSS}</style>
 </head>
 <body>
 <main>
-	<div class="brand"><span class="disc">${PEN}</span>Annotate</div>
+	<div class="brand"><span class="disc">${PEN}</span>Gribou</div>
 	<h1>${copy.heading}</h1>
 	${copy.id}
 	<p>${copy.what}</p>

@@ -1,5 +1,5 @@
-// Annotate extension service worker. Three jobs:
-//  1. Toolbar toggle: clicking the icon turns Annotate on or off for every
+// Gribou extension service worker. Three jobs:
+//  1. Toolbar toggle: clicking the icon turns Gribou on or off for every
 //     page. On = widget.js (the widget's extension build) runs as a content
 //     script on every http(s) page, in the extension's isolated world, so the
 //     page's own scripts never see the session token. Off = new pages skip it
@@ -22,7 +22,7 @@
 //     widget.js in the frame that widget marked (content scripts only reach
 //     top frames).
 
-// config.js (written by `npm run build`) = the Annotate server's origin.
+// config.js (written by `npm run build`) = the Gribou server's origin.
 importScripts('config.js');
 const ORIGIN = self.ANNOTATE_ORIGIN;
 const SCRIPT_ID = 'annotate-widget';
@@ -56,7 +56,7 @@ async function isEnabled() {
 function showState(on) {
 	chrome.action.setBadgeText({ text: on ? 'ON' : '' });
 	chrome.action.setBadgeBackgroundColor({ color: '#D9381A' });
-	chrome.action.setTitle({ title: on ? 'Annotate is on: click to turn it off' : 'Annotate is off: click to turn it on' });
+	chrome.action.setTitle({ title: on ? 'Gribou is on: click to turn it off' : 'Gribou is off: click to turn it on' });
 }
 
 // The registered script covers pages loaded from now on; tabs already open

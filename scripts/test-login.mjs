@@ -110,7 +110,7 @@ try {
 		check(`refused: ${bad}`, r.status === 400 && !r.location, `status ${r.status}`);
 	}
 
-	// --- the Annotate server itself is never asked about ---
+	// --- the Gribou server itself is never asked about ---
 	r = await login(O, undefined);
 	check('no redirect: back to the dashboard with a token', r.status === 302 && r.location.startsWith(`${SELF}/#annotate_token=`), r.location.slice(0, 60));
 	const owner = await me(tokenOf(r.location));
