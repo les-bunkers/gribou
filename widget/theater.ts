@@ -1148,12 +1148,14 @@ export function createTheater(ctx: TheaterCtx): Theater {
 		const id = (e.target as HTMLElement).closest<HTMLElement>('.vt-dot')?.dataset.id;
 		if (id) select(id);
 	});
-	dotsEl.addEventListener('focusin', (e) => {
+	// `focus` and `blur` on the way down: the widget keeps its focusin and
+	// focusout from the page (see "the page does not hear the widget").
+	dotsEl.addEventListener('focus', (e) => {
 		const c = list.find((x) => x.id === (e.target as HTMLElement).dataset?.id);
 		const d = duration();
 		if (c && d) noteTip(c, d);
-	});
-	dotsEl.addEventListener('focusout', () => tip.classList.remove('on'));
+	}, true);
+	dotsEl.addEventListener('blur', () => tip.classList.remove('on'), true);
 
 	for (const b of card.querySelectorAll<HTMLButtonElement>('[data-vtool]')) {
 		b.addEventListener('click', () => {

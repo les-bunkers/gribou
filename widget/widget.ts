@@ -428,9 +428,10 @@ function rangeFromMatch(index: TextIndex, start: number, len: number): Range | n
 // Page-pixel rects of a range, merged per line so a highlight is one box per
 // rendered line instead of one per text-node fragment.
 function rectsOfRange(range: Range): Rect[] {
+	const [px, py] = origin();
 	const raw = Array.from(range.getClientRects())
 		.filter((r) => r.width > 0 && r.height > 0)
-		.map((r) => ({ x: r.left + scrollX, y: r.top + scrollY, w: r.width, h: r.height }))
+		.map((r) => ({ x: r.left + px, y: r.top + py, w: r.width, h: r.height }))
 		.sort((a, b) => a.y - b.y || a.x - b.x);
 	const merged: Rect[] = [];
 	for (const r of raw) {
@@ -453,11 +454,12 @@ function rectsOfRange(range: Range): Rect[] {
 function clipToScrollers(node: Node | null, rects: Rect[]): Rect[] {
 	let el = node instanceof Element ? node as HTMLElement : node?.parentElement ?? null;
 	let out = rects;
+	const [px, py] = origin();
 	for (; el && el !== document.body && out.length; el = el.parentElement) {
 		const s = getComputedStyle(el);
 		if (!/(auto|scroll|hidden|clip)/.test(s.overflowX + s.overflowY)) continue;
 		const b = el.getBoundingClientRect();
-		const cx0 = b.left + scrollX, cy0 = b.top + scrollY;
+		const cx0 = b.left + px, cy0 = b.top + py;
 		const cx1 = cx0 + b.width, cy1 = cy0 + b.height;
 		out = out
 			.map((r) => {
@@ -546,7 +548,7 @@ function placeTextAnchor(c: Comment): TextPlacement {
 		if (r.width && r.height) {
 			return {
 				state: 'changed',
-				rects: clipToScrollers(sectionEl, [{ x: r.left + scrollX, y: r.top + scrollY, w: r.width, h: r.height }]),
+				rects: clipToScrollers(sectionEl, [{ x: r.left + ox(), y: r.top + oy(), w: r.width, h: r.height }]),
 				currentSectionText: sectionText(sectionEl),
 				sectionEl,
 			};
@@ -563,7 +565,7 @@ function refreshGeometry(p: TextPlacement): void {
 	} else if (p.state === 'changed' && p.sectionEl) {
 		const r = p.sectionEl.getBoundingClientRect();
 		p.rects = r.width && r.height
-			? clipToScrollers(p.sectionEl, [{ x: r.left + scrollX, y: r.top + scrollY, w: r.width, h: r.height }])
+			? clipToScrollers(p.sectionEl, [{ x: r.left + ox(), y: r.top + oy(), w: r.width, h: r.height }])
 			: [];
 	}
 }
@@ -571,12 +573,18 @@ function refreshGeometry(p: TextPlacement): void {
 function getPlacement(c: Comment): TextPlacement {
 	const hit = placementCache.get(c.id);
 	if (hit && hit.v === domVersion) {
-		if (hit.g !== geoVersion) { refreshGeometry(hit.p); hit.g = geoVersion; }
+		if (hit.g !== geoVersion) { refreshGeometry(hit.p); hit.g = geoVersion; holdPlacement(hit.p); }
 		return hit.p;
 	}
 	const p = placeTextAnchor(c);
 	placementCache.set(c.id, { v: domVersion, g: geoVersion, p });
+	holdPlacement(p);
 	return p;
+}
+// See `held`: a quote inside something that stays put on the screen.
+function holdPlacement(p: TextPlacement): void {
+	const n = p.state === 'found' ? p.range?.commonAncestorContainer : p.state === 'changed' ? p.sectionEl : null;
+	hold(n instanceof Element ? n : n?.parentElement);
 }
 
 const sharedPrefix = (a: string, b: string): number => {
@@ -710,10 +718,30 @@ loadFont(host);
 // Layout pinned inline with !important: page CSS that reaches the host would
 // otherwise hide or move the whole widget. Shopify's Dawn themes ship
 // `div:empty{display:none}`, and the host's light DOM is empty (everything
-// lives in the shadow root).
-host.style.cssText = ['position:absolute', 'top:0', 'left:0', 'width:100%', 'height:0', 'overflow:visible',
-	'z-index:2147483000', 'display:block', 'visibility:visible', 'margin:0', 'padding:0', 'border:0', 'transform:none']
+// lives in the shadow root). A lightbox that switches the page's pointer events
+// off on <body> would switch the widget off with it. right, bottom, the two
+// maximums and the background are the browser's own for a popover, which the
+// host becomes over a native modal dialog (see followDialog).
+host.style.cssText = ['position:absolute', 'top:0', 'left:0', 'right:auto', 'bottom:auto', 'width:100%', 'height:0',
+	'max-width:none', 'max-height:none', 'overflow:visible', 'z-index:2147483000', 'display:block', 'visibility:visible',
+	'margin:0', 'padding:0', 'border:0', 'background:none', 'transform:none', 'pointer-events:auto']
 	.map((d) => `${d}!important`).join(';');
+// Page pixels are the host's own: every layer is laid out from its top-left
+// corner. On a page that scrolls, that corner stands at the window's scroll
+// offset. A lightbox that locks the page by pinning <html> or <body>
+// (position:fixed; top:-<scroll>px) leaves window.scrollY at 0 and takes the
+// host up with the page, so the offset is read from the host itself.
+function origin(): [number, number] {
+	const r = host.getClientRects()[0];
+	return r ? [-r.left, -r.top] : [scrollX, scrollY];
+}
+const ox = (): number => origin()[0];
+const oy = (): number => origin()[1];
+// Where a pointer stands, in page pixels.
+const pagePt = (e: { clientX: number; clientY: number }): Pt => {
+	const [x, y] = origin();
+	return [e.clientX + x, e.clientY + y];
+};
 // Closed in the extension build: a page's scripts can't reach in.
 const shadow = host.attachShadow({ mode: EXT ? 'closed' : 'open' });
 shadow.innerHTML = `
@@ -721,6 +749,9 @@ shadow.innerHTML = `
 	/* --accent stays the brand fill (ink, pins, FAB); text on light grounds uses
 	   the -ink variants and text on accent fills uses --accent-strong, so every
 	   label clears 4.5:1. */
+	/* Shown as a popover (see followDialog), the host gets a backdrop of its own: a page that styles every ::backdrop
+	   would dim itself twice. */
+	:host::backdrop{display:none!important}
 	:host{--accent:#FF4D2E;--accent-strong:#D9381A;--accent-ink:#C2341A;--accent-soft:rgba(255,77,46,.12);
 		--resolved:#2C9C6A;--resolved-ink:#1D7A50;--ink:#17161B;--surface:#fff;--muted:#6B6A72;--line:rgba(23,22,27,.1);
 		--shadow:0 12px 40px rgba(23,22,27,.18);
@@ -1405,7 +1436,8 @@ if (framed) {
 	uiHost.id = STAGE_UI_ID;
 	uiHost.setAttribute('data-stage', '');
 	uiHost.style.cssText = ['position:fixed', 'top:0', 'left:0', 'width:0', 'height:0', 'overflow:visible',
-		'z-index:2147483001', 'display:block', 'visibility:visible', 'margin:0', 'padding:0', 'border:0', 'transform:none']
+		'z-index:2147483001', 'display:block', 'visibility:visible', 'margin:0', 'padding:0', 'border:0', 'transform:none',
+		'pointer-events:auto']
 		.map((d) => `${d}!important`).join(';');
 	loadFont(uiHost, uiWin);
 	uiRoot = uiHost.attachShadow({ mode: EXT ? 'closed' : 'open' });
@@ -1423,7 +1455,61 @@ function keyEl(e: Event): HTMLElement | undefined {
 	return t;
 }
 
-const $ = <T extends HTMLElement | SVGElement = HTMLElement>(sel: string): T =>
+// ---------- the page does not hear the widget ----------
+// A lightbox watches the document for what happens outside itself: focus that
+// lands elsewhere is taken back, a press elsewhere closes it. The widget is
+// "elsewhere" to it, so the comment box would lose its caret as it opens, and
+// a press on the widget would close the very thing being marked up.
+const hosts: EventTarget[] = uiHost === host ? [host] : [host, uiHost];
+const fromWidget = (e: Event): boolean => e.composedPath().some((n) => hosts.includes(n));
+// Focus moving into, within or out of the widget is stopped at the window,
+// ahead of every listener of the page (focus traps listen on the document, some
+// while the event travels down). The widget's own parts listen for `focus` and
+// `blur`, which this leaves alone.
+{
+	const hush = (e: FocusEvent): void => {
+		// Not the browser's own: the stand-in sent below, or one the page made.
+		if (!e.isTrusted) return;
+		if (fromWidget(e)) { e.stopImmediatePropagation(); return; }
+		// A field of the page losing the focus to the widget. The page is told
+		// so (its own blur handling runs), without the name of the next holder:
+		// a trap takes the focus back from any holder it does not know, and
+		// lets a loss to nowhere be.
+		if (e.type === 'focusout' && e.relatedTarget && hosts.includes(e.relatedTarget)) {
+			e.stopImmediatePropagation();
+			e.composedPath()[0]?.dispatchEvent(new FocusEvent('focusout', { bubbles: true, composed: true, view: window }));
+		}
+	};
+	for (const type of ['focusin', 'focusout'] as const) {
+		addEventListener(type, hush, true);
+		if (framed) uiWin.addEventListener(type, hush, { capture: true, signal: uiAbort.signal });
+	}
+}
+// A press on the widget stops at its root, once its own parts have heard it.
+// So does the wheel over its panels and its comment box: a scroll lock cancels
+// every wheel outside its lightbox, and the list of comments would not scroll.
+// Over the marking surface the page still hears the wheel, as some pages scroll
+// themselves from it.
+for (const r of roots) {
+	for (const type of ['pointerdown', 'mousedown', 'touchstart', 'click']) r.addEventListener(type, (e) => e.stopPropagation(), { passive: true });
+	for (const type of ['wheel', 'touchmove']) {
+		r.addEventListener(type, (e) => {
+			const t = e.target as Node;
+			if (!overlay.contains(t) || popover.contains(t) || hovercard.contains(t)) e.stopPropagation();
+		}, { passive: true });
+	}
+}
+// Lightboxes take the rest of the page out of reach by marking the other
+// children of <body> inert or hidden from assistive technology, and the widget
+// is one of them.
+{
+	const reach = new MutationObserver((records) => {
+		for (const r of records) if (r.attributeName) (r.target as Element).removeAttribute(r.attributeName);
+	});
+	for (const h of hosts) reach.observe(h as Element, { attributes: true, attributeFilter: ['inert', 'aria-hidden'] });
+}
+
+const $ =<T extends HTMLElement | SVGElement = HTMLElement>(sel: string): T =>
 	(shadow.querySelector(sel) ?? uiRoot.querySelector(sel)) as T;
 const overlay = $('#overlay'), ink = $<SVGElement>('#ink'), pinsEl = $('#pins'), popover = $('#popover'),
 	input = $<HTMLTextAreaElement>('#input'), fab = $('#fab'), panel = $('#panel'), threads = $('#threads'),
@@ -1702,7 +1788,28 @@ function resolvedAnchorElement(anchor: AnnotationAnchor): HTMLElement | null {
 			if (sx < 0.25 || sx > 4 || sy < 0.25 || sy > 4) return null;
 		}
 	}
+	hold(el);
 	return el;
+}
+
+// What the marks hang on, and where each stood on the page when it was last
+// measured. Scrolling the window moves nothing in page pixels, except what
+// stays put on the screen: a sticky header, a lightbox over a page left free
+// to scroll. The marks on those are drawn again as the window scrolls.
+const held = new Map<Element, Pt>();
+function hold(el: Element | null | undefined): void {
+	if (!el) return;
+	const r = el.getBoundingClientRect(), [x, y] = origin();
+	held.set(el, [r.left + x, r.top + y]);
+}
+function heldMoved(): boolean {
+	const [x, y] = origin();
+	for (const [el, at] of held) {
+		if (!el.isConnected) { held.delete(el); continue; }
+		const r = el.getBoundingClientRect();
+		if (Math.abs(r.left + x - at[0]) >= 0.5 || Math.abs(r.top + y - at[1]) >= 0.5) return true;
+	}
+	return false;
 }
 
 // Compact unique CSS path for an element, rooted at the nearest id /
@@ -1743,7 +1850,7 @@ function syntheticAnchor(target: HTMLElement | null): AnnotationAnchor | undefin
 	if (!sel) return undefined;
 	return {
 		id: 'css:' + sel,
-		rect: { left: rect.left + scrollX, top: rect.top + scrollY, width: rect.width, height: rect.height },
+		rect: { left: rect.left + ox(), top: rect.top + oy(), width: rect.width, height: rect.height },
 	};
 }
 
@@ -1755,8 +1862,8 @@ function anchorFromElement(target: HTMLElement | null): AnnotationAnchor | undef
 	return {
 		id: element.dataset.annotateId,
 		rect: {
-			left: rect.left + scrollX,
-			top: rect.top + scrollY,
+			left: rect.left + ox(),
+			top: rect.top + oy(),
 			width: rect.width,
 			height: rect.height,
 		},
@@ -1800,7 +1907,7 @@ function exactAnchor(el: HTMLElement): AnnotationAnchor | undefined {
 	if (!own && !sel) return undefined;
 	return {
 		id: own || 'css:' + sel,
-		rect: { left: rect.left + scrollX, top: rect.top + scrollY, width: rect.width, height: rect.height },
+		rect: { left: rect.left + ox(), top: rect.top + oy(), width: rect.width, height: rect.height },
 	};
 }
 
@@ -1816,7 +1923,7 @@ function elementInfo(el: Element): ElementInfo {
 function outlineOf(el: Element): Pt[] | null {
 	const r = el.getBoundingClientRect();
 	if (!r.width || !r.height) return null;
-	return rectStroke([r.left + scrollX, r.top + scrollY], [r.right + scrollX, r.bottom + scrollY], 3);
+	return rectStroke([r.left + ox(), r.top + oy()], [r.right + ox(), r.bottom + oy()], 3);
 }
 
 // Videos on the page the widget can open in its own player. The list is
@@ -1838,8 +1945,8 @@ function placePoint(point: Pt, anchor?: AnnotationAnchor): Pt {
 	const scaleX = rect.width / anchor.rect.width;
 	const scaleY = rect.height / anchor.rect.height;
 	return [
-		rect.left + scrollX + (point[0] - anchor.rect.left) * scaleX,
-		rect.top + scrollY + (point[1] - anchor.rect.top) * scaleY,
+		rect.left + ox() + (point[0] - anchor.rect.left) * scaleX,
+		rect.top + oy() + (point[1] - anchor.rect.top) * scaleY,
 	];
 }
 
@@ -1861,7 +1968,9 @@ function sizeOverlay(): void {
 	// holds the page at its tallest height ever and leaves white space under the footer once the page settles shorter.
 	overlay.style.height = '0px';
 	ink.style.height = '0px';
-	const h = document.documentElement.scrollHeight;
+	// A page locked behind a lightbox (see origin) reports the height of the screen while it stands scrolled above it:
+	// the overlay reaches the bottom of what is shown all the same, or a press lower down would miss it.
+	const h = Math.max(document.documentElement.scrollHeight, Math.ceil(oy() + document.documentElement.clientHeight));
 	overlay.style.height = h + 'px';
 	ink.style.width = '100%';
 	ink.style.height = h + 'px';
@@ -1915,7 +2024,7 @@ function anchorOnScreen(c: Comment): boolean {
 	if (!el) return true; // missing/unreliable anchor → raw-coordinate fallback stays visible
 	const r = el.getBoundingClientRect();
 	if (!r.width || !r.height) return false;
-	return clipToScrollers(el, [{ x: r.left + scrollX, y: r.top + scrollY, w: r.width, h: r.height }]).length > 0;
+	return clipToScrollers(el, [{ x: r.left + ox(), y: r.top + oy(), w: r.width, h: r.height }]).length > 0;
 }
 
 // A picked element or a dragged box draws as a thin outline, not as pen ink.
@@ -1935,7 +2044,7 @@ function markPaths(shape: Shape | undefined, strokes: Pt[][], cls: string): stri
 function pageBox(el: Element): Box | null {
 	const r = el.getBoundingClientRect();
 	if (!r.width || !r.height) return null;
-	return { x0: r.left + scrollX, y0: r.top + scrollY, x1: r.right + scrollX, y1: r.bottom + scrollY };
+	return { x0: r.left + ox(), y0: r.top + oy(), x1: r.right + ox(), y1: r.bottom + oy() };
 }
 
 // A draft mark as it stands now. A picked element is outlined where it is at
@@ -2500,7 +2609,7 @@ function renderBadges(): void {
 			const n = notesOn(v.ref.id).length;
 			if (!commenting && !n) continue;
 			const r = v.el.getBoundingClientRect();
-			const box = clipToScrollers(v.el, [{ x: r.left + scrollX, y: r.top + scrollY, w: r.width, h: r.height }])[0];
+			const box = clipToScrollers(v.el, [{ x: r.left + ox(), y: r.top + oy(), w: r.width, h: r.height }])[0];
 			if (!box || box.w < 120 || box.h < 44) continue;
 			seen.add(v.ref.id);
 			let el = badgeEls.get(v.ref.id);
@@ -2610,7 +2719,7 @@ function openThread(id: string, scroll = false): void {
 	threads.querySelector(`[data-id="${id}"]`)?.scrollIntoView({ block: 'nearest' });
 	if (scroll) {
 		const c = comments.find((x) => x.id === id);
-		if (c && !c.media && onPage(c)) window.scrollTo({ top: Math.max(0, pinOf(c)[1] - innerHeight / 2), behavior: 'smooth' });
+		if (c && !c.media && onPage(c)) window.scrollTo({ top: Math.max(0, scrollY + pinOf(c)[1] - oy() - innerHeight / 2), behavior: 'smooth' });
 	}
 }
 
@@ -3003,8 +3112,8 @@ function paintHover(): void {
 	if (!el) return;
 	const r = el.isConnected ? el.getBoundingClientRect() : null;
 	if (!r || !r.width || !r.height || !commenting || (tool !== 'select' && tool !== 'move')) { clearHover(); return; }
-	hoverbox.style.left = r.left + scrollX + 'px';
-	hoverbox.style.top = r.top + scrollY + 'px';
+	hoverbox.style.left = r.left + ox() + 'px';
+	hoverbox.style.top = r.top + oy() + 'px';
 	hoverbox.style.width = r.width + 'px';
 	hoverbox.style.height = r.height + 'px';
 	// A video's badge already says what the click does: it lights up, and the
@@ -3328,7 +3437,7 @@ overlay.addEventListener('pointerdown', (e) => {
 		const el = movable(pageElementAt(e.clientX, e.clientY));
 		if (!el) return;
 		moveDrag = {
-			el, at: [e.pageX, e.pageY], x: e.clientX, y: e.clientY, started: false, created: false,
+			el, at: pagePt(e), x: e.clientX, y: e.clientY, started: false, created: false,
 			ready: true, d0: [0, 0], transition: null,
 		};
 		capturePointer(e);
@@ -3337,7 +3446,7 @@ overlay.addEventListener('pointerdown', (e) => {
 	}
 	// Arrow and Box: a straight drag, wherever it starts (often on text).
 	if (tool === 'arrow' || tool === 'rect') {
-		dragFrom = { at: [e.pageX, e.pageY], x: e.clientX, y: e.clientY, target: null, moved: false, caret: null };
+		dragFrom = { at: pagePt(e), x: e.clientX, y: e.clientY, target: null, moved: false, caret: null };
 		capturePointer(e);
 		e.preventDefault();
 		return;
@@ -3352,7 +3461,7 @@ overlay.addEventListener('pointerdown', (e) => {
 	// the element, a drag from text highlights, a drag from anywhere else boxes.
 	if (tool === 'select') {
 		dragFrom = {
-			at: [e.pageX, e.pageY], x: e.clientX, y: e.clientY,
+			at: pagePt(e), x: e.clientX, y: e.clientY,
 			target: pageElementAt(e.clientX, e.clientY), moved: false, caret,
 		};
 		capturePointer(e);
@@ -3372,7 +3481,7 @@ overlay.addEventListener('pointerdown', (e) => {
 	const lastStroke = pendingStrokes[pendingStrokes.length - 1];
 	lineFrom = straight && lastStroke?.length ? lastStroke[lastStroke.length - 1] : null;
 	drawing = true;
-	currentPoints = [[e.pageX, e.pageY]];
+	currentPoints = [pagePt(e)];
 	capturePointer(e);
 	renderInk();
 });
@@ -3388,7 +3497,7 @@ overlay.addEventListener('pointermove', (e) => {
 			liveRects = [];
 			dragFrom = null;
 		} else {
-			const to: Pt = [e.pageX, e.pageY];
+			const to: Pt = pagePt(e);
 			liveShape = tool === 'arrow'
 				? { strokes: arrowStrokes(dragFrom.at, to), shape: 'arrow' }
 				: { strokes: [rectStroke(dragFrom.at, to)], shape: 'rect' };
@@ -3410,20 +3519,21 @@ overlay.addEventListener('pointermove', (e) => {
 		// Shift holds the pen to a straight line from where the drag began.
 		if (e.shiftKey) {
 			const start = currentPoints[0];
-			if (currentPoints.length === 1 && Math.hypot(e.pageX - start[0], e.pageY - start[1]) < 4) return;
-			currentPoints = [start, [e.pageX, e.pageY]];
+			const at = pagePt(e);
+			if (currentPoints.length === 1 && Math.hypot(at[0] - start[0], at[1] - start[1]) < 4) return;
+			currentPoints = [start, at];
 			renderInk();
 			return;
 		}
-		const last = currentPoints[currentPoints.length - 1];
-		if (Math.hypot(e.pageX - last[0], e.pageY - last[1]) < 3) return;
-		currentPoints.push([e.pageX, e.pageY]);
+		const last = currentPoints[currentPoints.length - 1], at = pagePt(e);
+		if (Math.hypot(at[0] - last[0], at[1] - last[1]) < 3) return;
+		currentPoints.push(at);
 		renderInk();
 		return;
 	}
 	// The pen at rest: where it is, for the straight line Shift would draw.
 	if (commenting && tool === 'pen' && e.pointerType !== 'touch') {
-		penAt = (e.target as HTMLElement).closest?.('.pin,#popover,.vbadge') ? null : [e.pageX, e.pageY];
+		penAt = (e.target as HTMLElement).closest?.('.pin,#popover,.vbadge') ? null : pagePt(e);
 		shiftHeld = e.shiftKey;
 		if (ghostLine || ghostFrom()) renderInk();
 	}
@@ -3474,7 +3584,7 @@ overlay.addEventListener('pointerup', (e) => {
 			freezeCurrent();
 			pendingStrokes = shape.strokes;
 			pendingShape = shape.shape;
-			pendingAnchor = anchorAt(tip[0] - scrollX, tip[1] - scrollY);
+			pendingAnchor = anchorAt(tip[0] - ox(), tip[1] - oy());
 			textNewest = false;
 			markAdded(shape.shape === 'arrow' ? [shape.strokes[0][0][0], box.y1] : [box.x1, box.y1]);
 			return;
@@ -3534,7 +3644,7 @@ function markAdded(end: Pt, snap = true): void {
 	syncComposer();
 	const mark = newestBounds();
 	const r = popover.getBoundingClientRect();
-	const px0 = r.left + scrollX, py0 = r.top + scrollY;
+	const px0 = r.left + ox(), py0 = r.top + oy();
 	if (mark && mark.x0 < px0 + r.width && mark.x1 > px0 && mark.y0 < py0 + r.height && mark.y1 > py0) {
 		popAt = end;
 		placePopover();
@@ -3707,7 +3817,8 @@ function dragMove(e: PointerEvent): void {
 		beginMove(m);
 	}
 	if (!pendingMove || pickTarget !== m.el) return;
-	pendingMove.d = [m.d0[0] + e.pageX - m.at[0], m.d0[1] + e.pageY - m.at[1]];
+	const at = pagePt(e);
+	pendingMove.d = [m.d0[0] + at[0] - m.at[0], m.d0[1] + at[1] - m.at[1]];
 	if (m.ready) applyMove();
 	renderInk();
 }
@@ -3812,7 +3923,7 @@ let popManual: Pt | null = null;
 // around the frame, where it is pinned to the screen.
 const popSpace = (): { sx: number; sy: number; vw: number; vh: number } => (framed
 	? { sx: 0, sy: 0, vw: uiWin.document.documentElement.clientWidth || uiW(), vh: uiH() }
-	: { sx: scrollX, sy: scrollY, vw: document.documentElement.clientWidth, vh: innerHeight });
+	: { sx: ox(), sy: oy(), vw: document.documentElement.clientWidth, vh: innerHeight });
 // Width mode: the composer stands beside the page, level with its mark, past
 // the button stack when that stands against the page. A gutter too narrow for
 // it leaves it at the window's right edge, over the page, to be dragged.
@@ -3835,7 +3946,7 @@ function dockPopover(): void {
 		const b = fab.getBoundingClientRect();
 		left = clampX(b.left < x0 + FAB_SIZE && b.right > x0 - 8 ? b.right + 14 : x0);
 		const mark = newestBounds();
-		top = clampY(f.top + (mark ? mark.y0 : popAt[1]) - scrollY);
+		top = clampY(f.top + (mark ? mark.y0 : popAt[1]) - oy());
 		if (bar && toolsPos && left < bar.right + 8 && left + w > bar.left - 8 && top < bar.bottom + 8 && top + h > bar.top - 8) {
 			const over = bar.top - 8 - h;
 			top = over >= 8 ? over : clampY(bar.bottom + 8);
@@ -3852,21 +3963,21 @@ function placePopover(): void {
 	// elsewhere, it is a box the composer stays off.
 	const bar = toolsEl.classList.contains('on') ? toolsEl.getBoundingClientRect() : null;
 	const strip = bar && !toolsPos ? innerHeight - bar.top + 8 : 12;
-	const x0 = scrollX + 8, x1 = Math.max(x0, scrollX + document.documentElement.clientWidth - 8 - w);
-	const y0 = scrollY + 8, y1 = Math.max(y0, scrollY + innerHeight - strip - h);
+	const x0 = ox() + 8, x1 = Math.max(x0, ox() + document.documentElement.clientWidth - 8 - w);
+	const y0 = oy() + 8, y1 = Math.max(y0, oy() + innerHeight - strip - h);
 	const clampX = (x: number): number => Math.min(Math.max(x0, x), x1);
 	const clampY = (y: number): number => Math.min(Math.max(y0, y), y1);
 	if (popManual) {
 		// Still in view: a composer that grew (a change being tried, a recording)
 		// is pulled back up into the screen. Scrolled away: left where it was put.
-		const inView = popManual[1] >= scrollY && popManual[1] <= scrollY + innerHeight;
+		const inView = popManual[1] >= oy() && popManual[1] <= oy() + innerHeight;
 		popover.style.left = clampX(popManual[0]) + 'px';
 		popover.style.top = (inView ? clampY(popManual[1]) : popManual[1]) + 'px';
 		return;
 	}
 	const onBar = (x: number, y: number): boolean => !!bar && !!toolsPos
-		&& x < bar.right + scrollX + 8 && x + w > bar.left + scrollX - 8
-		&& y < bar.bottom + scrollY + 8 && y + h > bar.top + scrollY - 8;
+		&& x < bar.right + ox() + 8 && x + w > bar.left + ox() - 8
+		&& y < bar.bottom + oy() + 8 && y + h > bar.top + oy() - 8;
 	let left = clampX(popAt[0] - w / 2), top = clampY(popAt[1] + 16);
 	const textMark = !!pendingText && (textNewest || !pendingStrokes.length);
 	const mark = newestBounds();
@@ -3879,8 +3990,8 @@ function placePopover(): void {
 	}
 	if (bar && onBar(left, top)) {
 		// No free spot by the mark: over the bar if there is room, else under it.
-		const over = bar.top + scrollY - 8 - h;
-		top = over >= y0 ? over : clampY(bar.bottom + scrollY + 8);
+		const over = bar.top + oy() - 8 - h;
+		top = over >= y0 ? over : clampY(bar.bottom + oy() + 8);
 	}
 	popover.style.left = left + 'px';
 	popover.style.top = top + 'px';
@@ -4226,7 +4337,7 @@ function histShow(s: HistState): void {
 	} else if (!collecting) {
 		// The draft is back from nothing: its comment box opens where it stood.
 		const at = newestBounds();
-		openPopoverAt(s.popAt ?? (at ? [at.x1, at.y1] : [scrollX + innerWidth / 2, scrollY + innerHeight / 2]));
+		openPopoverAt(s.popAt ?? (at ? [at.x1, at.y1] : [ox() + innerWidth / 2, oy() + innerHeight / 2]));
 	}
 	const open = popover.classList.contains('open');
 	if (open) putText(input, s.body);
@@ -4356,8 +4467,8 @@ async function postDraft(): Promise<void> {
 		// outside the content but centers on it.
 		const flat = points.flat();
 		if (!anchor && flat.length) {
-			const cx = flat.reduce((s, p) => s + p[0], 0) / flat.length - scrollX;
-			const cy = flat.reduce((s, p) => s + p[1], 0) / flat.length - scrollY;
+			const cx = flat.reduce((s, p) => s + p[0], 0) / flat.length - ox();
+			const cy = flat.reduce((s, p) => s + p[1], 0) / flat.length - oy();
 			anchor = anchorAt(cx, cy);
 		}
 		const c = changes[i];
@@ -4464,20 +4575,44 @@ applyVisibility(false);
 $('#cancel').addEventListener('click', () => cancelDraft());
 input.addEventListener('keydown', (e) => {
 	if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void postDraft(); }
-	// Stop here: the window handler would also see this Esc and leave comment mode.
-	if (e.key === 'Escape') { e.stopPropagation(); cancelDraft(); }
+	// Stop here: the host's handler would also see this Esc and leave comment
+	// mode. Prevented too: over a native dialog the browser itself closes the
+	// dialog on Esc, whoever heard the key.
+	if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); cancelDraft(); }
 });
-onWin('keydown', (e) => {
-	if (e.key !== 'Escape') return;
+// Esc backs the widget out one step. While it is marking something up (a draft,
+// comment mode, one of its own screens) the key is the widget's alone: the page
+// must not close the lightbox under the marks with the same press. The panel
+// and the button stack stand beside the page, so there the page hears it too.
+function escapeStep(): 'own' | 'shared' | null {
 	if (theater.isOpen()) theater.escape();
 	else if (focusOpen) closeFocus();
 	else if (settingsOpen) openSettings(false);
 	else if (dict.busy()) dict.cancel();
 	else if (popover.classList.contains('open') || selecting || dragFrom || moveDrag || hasDraft()) cancelDraft();
 	else if (commenting) setMode(false);
-	else if (panelOpen) { panelOpen = false; renderAll(); }
-	else if (menuOpen) { menuOpen = false; stopTabCapture(); renderAll(); }
-});
+	else {
+		if (panelOpen) { panelOpen = false; renderAll(); }
+		else if (menuOpen) { menuOpen = false; stopTabCapture(); renderAll(); }
+		else return null;
+		return 'shared';
+	}
+	return 'own';
+}
+// Pressed on the page: taken at the window, ahead of the page's own listeners.
+onWin('keydown', (e) => {
+	if (e.key !== 'Escape' || fromWidget(e)) return;
+	if (escapeStep() === 'own') { e.preventDefault(); e.stopImmediatePropagation(); }
+}, true);
+// Pressed inside the widget: its fields answer first (the search box clears
+// itself), and what is left goes no further than the widget's root.
+for (const h of hosts) {
+	h.addEventListener('keydown', (e) => {
+		if ((e as KeyboardEvent).key !== 'Escape' || staged) return;
+		if (escapeStep() === 'own') e.preventDefault();
+		e.stopPropagation();
+	});
+}
 // V / D / A / B / M switch tools in comment mode, when the keys are not going
 // anywhere (the composer's text box keeps its letters).
 const TOOL_KEYS: Record<string, Tool> = { v: 'select', d: 'pen', a: 'arrow', b: 'rect', m: 'move' };
@@ -4520,7 +4655,7 @@ const fSearch = $('#f-search') as HTMLInputElement;
 fSearch.addEventListener('input', () => { filterQuery = fSearch.value; renderPanel(); });
 fSearch.addEventListener('keydown', (e) => {
 	// Esc in the search box clears it instead of closing the panel.
-	if (e.key === 'Escape' && fSearch.value) { e.stopPropagation(); fSearch.value = ''; filterQuery = ''; renderPanel(); }
+	if (e.key === 'Escape' && fSearch.value) { e.preventDefault(); e.stopPropagation(); fSearch.value = ''; filterQuery = ''; renderPanel(); }
 });
 $('#f-toggle').addEventListener('click', () => { filtersOpen = !filtersOpen; renderPanel(); saveUi(); });
 ($('#f-author') as HTMLSelectElement).addEventListener('change', (e) => {
@@ -4740,7 +4875,7 @@ async function snapView(): Promise<ViewShot | null> {
 		canvas.height = Math.round(ch);
 		canvas.getContext('2d')?.drawImage(src, (fw - tw * s) / 2 + (box?.left ?? 0) * s, (fh - th * s) / 2 + (box?.top ?? 0) * s, cw, ch,
 			0, 0, canvas.width, canvas.height);
-		return { canvas, scrollX, scrollY, scale: s };
+		return { canvas, scrollX: ox(), scrollY: oy(), scale: s };
 	} catch (e) {
 		console.warn('[annotate] tab snapshot failed', e);
 		return null;
@@ -4820,14 +4955,13 @@ async function uploadShot(id: string, room: string, canvas: HTMLCanvasElement, a
 // heavy pages. The widget UI is excluded via `filter`, never by hiding live
 // DOM, which would blank the whole tool for as long as the render takes.
 function captureRoot(need: { x0: number; y0: number; x1: number; y1: number }): HTMLElement {
-	const cx = (need.x0 + need.x1) / 2 - scrollX, cy = (need.y0 + need.y1) / 2 - scrollY;
-	let el = document.elementFromPoint(
-		Math.max(0, Math.min(innerWidth - 1, cx)),
-		Math.max(0, Math.min(innerHeight - 1, cy))
-	) as HTMLElement | null;
+	const cx = (need.x0 + need.x1) / 2 - ox(), cy = (need.y0 + need.y1) / 2 - oy();
+	// The page under the stroke, not the marking surface that lies over it: from
+	// there the search stays inside a lightbox instead of ending at <body>.
+	let el = pageElementAt(Math.max(0, Math.min(innerWidth - 1, cx)), Math.max(0, Math.min(innerHeight - 1, cy)));
 	while (el && el !== document.body && el !== document.documentElement) {
 		const r = el.getBoundingClientRect();
-		const ex0 = r.left + scrollX, ey0 = r.top + scrollY;
+		const ex0 = r.left + ox(), ey0 = r.top + oy();
 		if (ex0 <= need.x0 && ey0 <= need.y0 && ex0 + r.width >= need.x1 && ey0 + r.height >= need.y1) return el;
 		el = el.parentElement;
 	}
@@ -4849,7 +4983,7 @@ async function captureShot(id: string, room: string, strokes: Pt[][], highlightR
 		const need = { x0: Math.min(...xs) - pad, y0: Math.min(...ys) - pad, x1: Math.max(...xs) + pad, y1: Math.max(...ys) + pad };
 		const root = captureRoot(need);
 		const rootRect = root.getBoundingClientRect();
-		const rootX = rootRect.left + scrollX, rootY = rootRect.top + scrollY;
+		const rootX = rootRect.left + ox(), rootY = rootRect.top + oy();
 		// A pair whose element was moved past the end of the page: the copy grows
 		// to hold it (both pictures, so they share one frame).
 		const tall = opts.need && need.y1 > rootY + rootRect.height ? Math.ceil(need.y1 - rootY) : undefined;
@@ -5179,7 +5313,7 @@ function restoreMark(m: StoredMark): { mark: DraftMark; lost: boolean } {
 		const r = el.getBoundingClientRect();
 		const a = anchor.rect;
 		const sx = a.width ? r.width / a.width : 1, sy = a.height ? r.height / a.height : 1;
-		const left = r.left + scrollX, top = r.top + scrollY;
+		const left = r.left + ox(), top = r.top + oy();
 		strokes = strokes.map((s) => s.map(([x, y]) => [left + (x - a.left) * sx, top + (y - a.top) * sy] as Pt));
 		anchor = { id: anchor.id, rect: { left, top, width: r.width, height: r.height } };
 	}
@@ -5234,7 +5368,7 @@ function applyDraft(key: string, d: StoredDraft): void {
 	draftViewportW = undefined;
 	visibility = d.visibility === 'private' ? 'private' : 'public';
 	applyVisibility(false);
-	let end: Pt = [scrollX + innerWidth / 2, scrollY + innerHeight / 2];
+	let end: Pt = [ox() + innerWidth / 2, oy() + innerHeight / 2];
 	if (d.text) {
 		let rects = d.text.rects, elementAnchor = d.text.elementAnchor;
 		const p = placeTextAnchor({ textAnchor: d.text.anchor } as Comment);
@@ -5321,9 +5455,48 @@ function watchMutations(): void {
 	}).observe(document.body, { childList: true, subtree: true, characterData: true });
 }
 
+// ---------- native modal dialogs ----------
+// <dialog>.showModal() lifts the dialog into the browser's top layer, above every z-index, and makes the rest of the
+// document inert: nothing outside the dialog can be pressed or focused, whatever its CSS says. The host goes in with
+// it. As the dialog's last child it can be reached again; shown as a popover it stands in the top layer above the
+// dialog, where no ancestor clips or moves it, laid out from the document's corner as it is under <body>.
+// The top layer stacks dialogs in the order they opened, which the document does not record: `modals` keeps it.
+const modals: HTMLDialogElement[] = [];
+let lodged: HTMLDialogElement | null = null;
+function followDialog(): void {
+	if (typeof host.showPopover !== 'function') return;
+	let open: HTMLDialogElement[];
+	try { open = [...document.querySelectorAll<HTMLDialogElement>('dialog:modal')]; } catch { return; }
+	for (let i = modals.length; i--;) if (!open.includes(modals[i])) modals.splice(i, 1);
+	for (const d of open) if (!modals.includes(d)) modals.push(d);
+	const top = modals[modals.length - 1] ?? null;
+	const home: Element = top ?? document.body;
+	const shown = host.matches(':popover-open');
+	if (host.parentNode === home && shown === !!top) return;
+	if (shown) { try { host.hidePopover(); } catch { /* already hidden */ } }
+	host.removeAttribute('popover');
+	if (host.parentNode !== home) {
+		// moveBefore keeps what a plain move drops (the caret in the composer, the panel's scroll); where the browser
+		// lacks it, or the host is off the page with a dialog that was removed, a plain move does.
+		try { (home as Element & { moveBefore(node: Node, before: Node | null): void }).moveBefore(host, null); } catch { home.appendChild(host); }
+	}
+	lodged = top;
+	if (top) {
+		host.setAttribute('popover', 'manual');
+		try { host.showPopover(); } catch { /* the dialog left the page meanwhile: the next pass brings the host home */ }
+	}
+	invalidatePlacements();
+}
+
 async function boot(): Promise<void> {
 	document.body.appendChild(host);
 	if (framed) uiWin.document.body.appendChild(uiHost);
+	// showModal() and close() show as the dialog's `open` attribute; a dialog taken off the page with the host in it
+	// shows as the host gone.
+	new MutationObserver((records) => {
+		if ((lodged && !host.isConnected) || records.some((r) => r.type === 'attributes')) followDialog();
+	}).observe(document.documentElement, { attributes: true, attributeFilter: ['open'], childList: true, subtree: true });
+	followDialog();
 	sizeOverlay();
 	addEventListener('resize', invalidatePlacements);
 	// Layout that shifts without a DOM mutation (web fonts swapping in, images sizing, a canvas settling) changes the
@@ -5333,15 +5506,31 @@ async function boot(): Promise<void> {
 	// Inner scrollers (a lightbox, a modal, the funnel editor's Present slide)
 	// move content without any DOM mutation, so track them: refresh geometry
 	// from live Ranges/elements. Window scroll keeps page-px coords valid on its
-	// own; scrolls inside the widget's shadow DOM retarget to `host` — skip both.
+	// own, but for what stays put on the screen (see `held`); scrolls inside the
+	// widget's shadow DOM retarget to `host` and move nothing of the page.
 	addEventListener('scroll', (e) => {
 		const t = e.target as Node;
-		if (t === document || t === host) return;
+		if (t === host) return;
+		if (t === document) {
+			if (!heldMoved()) return;
+			held.clear();
+		}
 		geoVersion++;
 		schedulePlacementRender();
 	}, { capture: true, passive: true });
 	watchNavigation();
 	watchMutations();
+	// A lightbox that locks the page (see origin) pins <html> or <body> with a class or a style, and lets go the same
+	// way: nothing under <body> need change. The overlay is measured again and an open composer placed again.
+	let pinned = [ox() - scrollX, oy() - scrollY];
+	const relock = new MutationObserver(() => {
+		const now = [ox() - scrollX, oy() - scrollY];
+		if (Math.abs(now[0] - pinned[0]) < 1 && Math.abs(now[1] - pinned[1]) < 1) return;
+		pinned = now;
+		schedulePlacementRender();
+		if (popAt && !popManual) placePopover();
+	});
+	for (const el of [document.documentElement, document.body]) relock.observe(el, { attributes: true, attributeFilter: ['class', 'style'] });
 	// The draft's composer text is saved debounced; leaving flushes it.
 	addEventListener('pagehide', saveDraftNow);
 	document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') saveDraftNow(); });
