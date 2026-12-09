@@ -170,9 +170,30 @@ let pendingAnchor: AnnotationAnchor | undefined;
 // How comment mode marks the page. Select: click an element, drag a box, drag
 // across text. Draw: freehand. Arrow: a straight arrow. Box: a rectangle,
 // over text too. Move: drag an element where it should go. The last one sticks.
-type Tool = 'select' | 'pen' | 'arrow' | 'rect' | 'move';
-const TOOLS: Tool[] = ['select', 'pen', 'arrow', 'rect', 'move'];
+// Interact marks nothing: the pointer goes through to the page, which answers
+// it under the marks (a menu opened, a hover state shown, a field filled) before
+// it is marked up. It is passed through, so it is never the one that sticks.
+type Tool = 'select' | 'pen' | 'arrow' | 'rect' | 'move' | 'interact';
+type MarkTool = Exclude<Tool, 'interact'>;
+const TOOLS: Tool[] = ['select', 'pen', 'arrow', 'rect', 'move', 'interact'];
 let tool: Tool = 'select';
+// The marking tool Interact hands the pointer back to.
+let markTool: MarkTool = 'select';
+// I pressed from a marking tool. Let go at once, Interact stays on; held, or
+// with a press on the page meanwhile, it was a pass and the marking tool is back.
+let spring: { at: number; used: boolean } | null = null;
+// Where the pointer last was, and whether on the page itself (not on the widget).
+let lastPointer: { x: number; y: number; page: boolean } | null = null;
+// The page's view of the pointer, held where it stood: while it is, the page
+// hears nothing of the pointer going elsewhere, so what it shows on hover from
+// its scripts (a menu, a tooltip) stays up. `at` = what it believes is pointed at.
+// `draft` = held for one comment (C): it ends with that draft. Otherwise it is
+// the marking surface's, and lasts until the pointer is the page's again.
+let pointerHold: { at: Element | null; draft: boolean } | null = null;
+// The screen held as a picture under the ink (Freeze): what the reviewer saw at
+// that instant, hover states included, to mark up at leisure.
+let still: { shot: ViewShot; left: number; top: number } | null = null;
+let freezing = false;
 // What the draft is (absent = freehand) and, for a picked element, the element
 // itself with whatever the reviewer is trying on it.
 let pendingShape: Shape | undefined;
@@ -1276,6 +1297,7 @@ shadow.innerHTML = `
 	@media (prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
 <div id="overlay">
+	<div id="fz-still" aria-hidden="true"></div>
 	<svg id="ink"></svg>
 	<div id="marks"></div>
 	<div id="hoverbox"><span></span></div>
@@ -1497,6 +1519,12 @@ for (const r of roots) {
 			const t = e.target as Node;
 			if (!overlay.contains(t) || popover.contains(t) || hovercard.contains(t)) e.stopPropagation();
 		}, { passive: true });
+	}
+	// While the page's view of the pointer is held (see pointerHold), what the
+	// pointer does over the widget stays in the widget too: a menu that closes
+	// when the document sees the pointer elsewhere would close under the marks.
+	for (const type of ['pointermove', 'mousemove', 'pointerover', 'mouseover', 'pointerout', 'mouseout']) {
+		r.addEventListener(type, (e) => { if (pointerHold) e.stopPropagation(); }, { passive: true });
 	}
 }
 // Lightboxes take the rest of the page out of reach by marking the other
@@ -2668,6 +2696,10 @@ function renderAll(): void {
 	placeTools();
 	$('#pen-exit').classList.toggle('on', commenting);
 	if (!commenting) clearHover();
+	// A held screen and a held pointer only live in comment mode: whatever way
+	// it ends, the page is itself again.
+	if (!commenting) { spring = null; thaw(false); releasePointer(); }
+	syncFreeze();
 	$('#b-list').classList.toggle('on', panelOpen);
 	$('#b-eye').classList.toggle('on', !inkVisible);
 	$('#b-done').classList.toggle('on', showResolved);
@@ -3078,23 +3110,47 @@ const HINTS: Record<Tool, string> = {
 	arrow: 'Drag an arrow to what should change. Esc exits.',
 	rect: 'Drag a box around anything, text included. Esc exits.',
 	move: 'Drag an element where it should go. Esc exits.',
+	interact: 'The page is live under the pointer. C comments on what it points at · F freezes the screen.',
 };
 const ADD_HINT = 'Mark more with any tool: it joins this comment.';
+// No keyboard behind a finger: the keys are left out.
+const INTERACT_TOUCH_HINT = 'The page is live. Open what you want to show, then pick a tool to mark it.';
+const MOVE_HELD_HINT = 'Move works on the live page. Press F to let the screen go first.';
+const toolHint = (): string => {
+	if (tool === 'interact') return matchMedia('(pointer: coarse)').matches ? INTERACT_TOUCH_HINT : HINTS.interact;
+	return popover.classList.contains('open') ? `${HINTS[tool].replace(/ Esc exits\.$/, '')} It joins this comment.` : HINTS[tool];
+};
 
 // The tool the next mark is made with. Marks already in the draft stay.
 function setTool(next: Tool, tell = true): void {
+	// Move drags the element itself, which a held screen hides.
+	if (next === 'move' && still) { showHint(MOVE_HELD_HINT); return; }
+	// The page cannot answer the pointer from under a picture of itself.
+	if (next === 'interact' && still) thaw(false);
+	const was = tool;
+	if (next !== 'interact') { markTool = next; spring = null; }
 	tool = next;
+	// Out of Interact, the marking surface takes the pointer: the page goes on
+	// believing it is where it was, and what it opened on hover stays up to be
+	// marked. Back in Interact, the page is told where the pointer is.
+	if (commenting && was === 'interact' && next !== 'interact') holdPointer();
+	else if (next === 'interact') releasePointer();
 	for (const b of toolsEl.querySelectorAll<HTMLButtonElement>('[data-tool]')) {
 		b.setAttribute('aria-checked', String(b.dataset.tool === tool));
 	}
 	for (const t of TOOLS) overlay.classList.toggle('tool-' + t, tool === t);
 	clearHover();
 	if (!tell) return;
-	if (commenting) showHint(popover.classList.contains('open') ? `${HINTS[tool].replace(/ Esc exits\.$/, '')} It joins this comment.` : HINTS[tool]);
+	if (commenting) showHint(toolHint());
 	saveUi();
 }
 for (const b of toolsEl.querySelectorAll<HTMLButtonElement>('[data-tool]')) {
-	b.addEventListener('click', () => setTool(b.dataset.tool as Tool));
+	b.addEventListener('click', (e) => {
+		setTool(b.dataset.tool as Tool);
+		// A press on Interact means the page next: the keys go back to it (its own
+		// Esc, its own shortcuts), not to this button.
+		if (tool === 'interact' && e.detail) b.blur();
+	});
 }
 setTool(tool, false);
 
@@ -3144,7 +3200,7 @@ function hoverAt(clientX: number, clientY: number): void {
 	else clearHover();
 }
 
-function showHint(text = HINTS[tool]): void {
+function showHint(text = toolHint()): void {
 	hint.textContent = text;
 	// The tip sits over the tool bar it describes, which shows with the mode;
 	// under it when the bar was moved to the top of the screen.
@@ -3164,6 +3220,8 @@ function showHint(text = HINTS[tool]): void {
 
 function setMode(on: boolean): void {
 	if (on && !token) return login();
+	// Comment mode opens on a tool that marks: Interact is where one passes.
+	if (on && !commenting && tool === 'interact') setTool(markTool, false);
 	commenting = on;
 	captureDeferred = false;
 	if (on) {
@@ -3425,7 +3483,8 @@ overlay.addEventListener('pointerdown', (e) => {
 	// Mid-snap the widget is transparent but still hit-tested: swallow the press
 	// so it neither starts a stroke nor reaches the page.
 	if (snapping) { e.preventDefault(); return; }
-	if (!commenting) return;
+	// Interact: only the surface's own parts (a pin, the comment box) get a press.
+	if (!commenting || tool === 'interact') return;
 	if (e.button !== 0 && e.pointerType === 'mouse') return;
 	hideHint();
 	if ((e.target as HTMLElement).closest?.('.pin,#popover,.vbadge')) return;
@@ -4121,6 +4180,8 @@ function openPopoverAt(end: Pt): void {
 // Snaps the reviewer's view (when tab capture is live) before the comment box
 // opens, so the box never lands in the shot.
 async function snapThenOpen(end: Pt): Promise<void> {
+	// The screen is held: the picture it was marked on is the comment's own.
+	if (still) { pendingShot = still.shot; openPopoverAt(end); return; }
 	const seq = draftSeq;
 	// Pen mode came back from storage without a click: the press that started
 	// this draft is the gesture getDisplayMedia needs, so the share prompt (if
@@ -4206,6 +4267,9 @@ function cancelDraft(discard = true): void {
 	renderMarks();
 	if (step) histPush();
 	else if (!discard || !commenting) histReset();
+	// A pointer held for this draft alone (C) goes back to the page; a held
+	// screen stays until it is let go.
+	if (!still && pointerHold?.draft) releasePointer();
 }
 
 const changedOf = (c: Changes | null | undefined): c is Changes => !!c && (c.styles.length > 0 || !!c.textEdit);
@@ -4408,7 +4472,7 @@ async function postDraft(): Promise<void> {
 	const highlightRects = pendingText?.rects;
 	const textStrokes = pendingText?.strokes;
 	const textElementAnchor = pendingText?.elementAnchor;
-	let shot = pendingShot;
+	let shot = pendingShot ?? still?.shot ?? null;
 	const sentVisibility = visibility;
 	const viewportW = draftViewportW ?? document.documentElement.clientWidth;
 	popover.classList.remove('open');
@@ -4453,6 +4517,10 @@ async function postDraft(): Promise<void> {
 	// one now when it can be silent — extension or a live tab stream. Otherwise
 	// the DOM re-render below covers it; posting never opens a share prompt.
 	if (!shot && silent()) shot = await snapView();
+	// The pictures are taken: a held screen goes, and the page hears of the
+	// pointer again (what it showed on hover closes as it would have).
+	thaw(false);
+	if (pointerHold?.draft) releasePointer();
 	// stay in comment mode so feedback can be chained; FAB/Escape exits
 	const sent: CommentMark[] = marks.map((m, i) => {
 		const el = live[i];
@@ -4584,12 +4652,17 @@ input.addEventListener('keydown', (e) => {
 // comment mode, one of its own screens) the key is the widget's alone: the page
 // must not close the lightbox under the marks with the same press. The panel
 // and the button stack stand beside the page, so there the page hears it too.
+// In Interact the page is the one being used: the key is its own (its menu, its
+// dialog, its field), and the comment box takes Esc only with the caret in it.
+// A held screen is one step: after the draft on it, before comment mode.
 function escapeStep(): 'own' | 'shared' | null {
 	if (theater.isOpen()) theater.escape();
 	else if (focusOpen) closeFocus();
 	else if (settingsOpen) openSettings(false);
 	else if (dict.busy()) dict.cancel();
+	else if (commenting && tool === 'interact') return null;
 	else if (popover.classList.contains('open') || selecting || dragFrom || moveDrag || hasDraft()) cancelDraft();
+	else if (still) thaw();
 	else if (commenting) setMode(false);
 	else {
 		if (panelOpen) { panelOpen = false; renderAll(); }
@@ -4609,23 +4682,61 @@ onWin('keydown', (e) => {
 for (const h of hosts) {
 	h.addEventListener('keydown', (e) => {
 		if ((e as KeyboardEvent).key !== 'Escape' || staged) return;
-		if (escapeStep() === 'own') e.preventDefault();
+		const step = escapeStep();
+		if (step === 'own') e.preventDefault();
+		// Interact with nothing of the widget to close: the key was meant for the
+		// page, whose menu the pointer opened while the focus stayed on a button here.
+		if (step === null && commenting && tool === 'interact') return;
 		e.stopPropagation();
 	});
 }
-// V / D / A / B / M switch tools in comment mode, when the keys are not going
-// anywhere (the composer's text box keeps its letters).
-const TOOL_KEYS: Record<string, Tool> = { v: 'select', d: 'pen', a: 'arrow', b: 'rect', m: 'move' };
+// V / D / A / B / M / I switch tools in comment mode, F holds the screen still
+// and C (in Interact) comments on what the pointer is on, when the keys are not
+// going anywhere: the composer's text box and the page's own fields keep their
+// letters. Taken at the window, ahead of the page: a key that is the widget's
+// is not also a shortcut of the page under it.
+const TOOL_KEYS: Record<string, Tool> = { v: 'select', d: 'pen', a: 'arrow', b: 'rect', m: 'move', i: 'interact' };
+const SPRING_MS = 350;
 onWin('keydown', (e) => {
-	if (!commenting || e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
+	if (!commenting || e.ctrlKey || e.metaKey || e.altKey) return;
 	if (theater.isOpen() || focusOpen || settingsOpen) return;
+	const key = e.key.toLowerCase();
+	const mine = (): void => { e.preventDefault(); e.stopImmediatePropagation(); };
+	// I held down repeats: not letters for the field of the page a press may
+	// have just put the caret in.
+	if (spring && key === 'i') { mine(); return; }
+	if (e.repeat) return;
 	const target = keyEl(e);
 	if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT' || target.isContentEditable)) return;
-	const next = TOOL_KEYS[e.key.toLowerCase()] ?? null;
+	if (key === 'f') {
+		mine();
+		toggleFreeze();
+		return;
+	}
+	if (key === 'c') {
+		if (tool !== 'interact') return;
+		mine();
+		commentHere();
+		return;
+	}
+	const next = TOOL_KEYS[key] ?? null;
 	if (!next) return;
-	e.preventDefault();
-	setTool(next);
-});
+	mine();
+	if (next !== 'interact') { setTool(next); return; }
+	// Mid-gesture the surface keeps the pointer it holds.
+	if (drawing || selecting || dragFrom || moveDrag || snapping) return;
+	if (tool === 'interact') { setTool(markTool); return; }
+	spring = { at: performance.now(), used: false };
+	setTool('interact');
+}, true);
+onWin('keyup', (e) => {
+	if (!spring || e.key.toLowerCase() !== 'i') return;
+	const { at, used } = spring;
+	spring = null;
+	if (commenting && tool === 'interact' && (used || performance.now() - at > SPRING_MS)) setTool(markTool);
+}, true);
+// The key's release is lost with the window's focus.
+onWin('blur', () => { spring = null; });
 // Ctrl+Z takes the draft one step back; Ctrl+Y, Ctrl+Alt+Z and Ctrl+Shift+Z
 // bring it forward again (Cmd on a Mac). Comment mode owns these keys: the page
 // underneath must not undo something of its own while it is being marked up,
@@ -4949,6 +5060,232 @@ async function uploadShot(id: string, room: string, canvas: HTMLCanvasElement, a
 	}
 }
 
+// ---------- Interact: the pointer, held for the page ----------
+// Where the pointer is, heard at the window ahead of everything else: in
+// Interact the marking surface is out of its way and hears nothing of it.
+addEventListener('pointermove', (e) => {
+	lastPointer = { x: e.clientX, y: e.clientY, page: !fromWidget(e) };
+}, { capture: true, passive: true });
+addEventListener('pointerdown', (e) => {
+	lastPointer = { x: e.clientX, y: e.clientY, page: !fromWidget(e) };
+	if (!lastPointer.page) return;
+	if (spring) spring.used = true;
+	// A press on the page is the reviewer back at it: the page hears where the
+	// pointer is first, then the press.
+	if (pointerHold && !still) releasePointer();
+}, { capture: true, passive: true });
+
+// What a page shows on hover from its scripts (a menu, a tooltip, a card)
+// closes when it hears the pointer leave. Marking that up takes the pointer
+// away, to the comment box or onto the marking surface. So the page's view of
+// the pointer is held: it hears nothing of where the pointer goes until the
+// hold ends, and is then told where the pointer is, the way the browser would
+// have. A hover state that is pure CSS is the browser's own and cannot be held:
+// a picture of the screen keeps that one (the comment's shot, or Freeze).
+const POINTER_VIEW = ['pointermove', 'mousemove', 'pointerover', 'mouseover', 'pointerenter', 'mouseenter',
+	'pointerout', 'mouseout', 'pointerleave', 'mouseleave'];
+for (const type of POINTER_VIEW) {
+	addEventListener(type, (e) => {
+		// The widget's own parts keep hearing the pointer (it goes no further
+		// than their root, see the top of the file); what releasePointer sends
+		// is not the browser's and passes.
+		if (!pointerHold || !e.isTrusted || fromWidget(e)) return;
+		e.stopImmediatePropagation();
+	}, true);
+}
+
+function holdPointer(draft = false): void {
+	if (pointerHold) { pointerHold.draft &&= draft; return; }
+	const p = lastPointer;
+	pointerHold = { at: p?.page ? pageElementAt(p.x, p.y) : null, draft };
+}
+
+// The hold ends: the page is told the pointer left what it believed pointed
+// at (and every box around it the pointer is no longer in) and entered what it
+// is on now. On the page only while nothing of the widget takes the pointer.
+function releasePointer(): void {
+	const hold = pointerHold;
+	if (!hold) return;
+	pointerHold = null;
+	const p = lastPointer;
+	const from = hold.at?.isConnected ? hold.at : null;
+	const to = p?.page && !(commenting && tool !== 'interact') ? pageElementAt(p.x, p.y) : null;
+	if (from === to) return;
+	const up = (el: Element | null): Element[] => {
+		const out: Element[] = [];
+		for (let n = el; n; n = n.parentElement) out.push(n);
+		return out;
+	};
+	const a = up(from), b = up(to);
+	const left = a.filter((el) => !b.includes(el));
+	const entered = b.filter((el) => !a.includes(el)).reverse();
+	const send = (el: Element, type: string, related: Element | null, bubbles: boolean): void => {
+		const init: PointerEventInit = {
+			bubbles, cancelable: bubbles, composed: true, view: window, clientX: p?.x ?? 0, clientY: p?.y ?? 0,
+			relatedTarget: related, pointerId: 1, pointerType: 'mouse', isPrimary: true,
+		};
+		el.dispatchEvent(type.startsWith('pointer') ? new PointerEvent(type, init) : new MouseEvent(type, init));
+	};
+	if (from) {
+		send(from, 'pointerout', to, true);
+		for (const el of left) send(el, 'pointerleave', to, false);
+		send(from, 'mouseout', to, true);
+		for (const el of left) send(el, 'mouseleave', to, false);
+	}
+	if (to) {
+		send(to, 'pointerover', from, true);
+		for (const el of entered) send(el, 'pointerenter', from, false);
+		send(to, 'mouseover', from, true);
+		for (const el of entered) send(el, 'mouseenter', from, false);
+	}
+}
+
+// C in Interact: the comment is about what the pointer is on, as it shows
+// right now. The shot is taken with the pointer still there (its hover state in
+// the picture), and the page's view of the pointer is held until the draft
+// ends, so what it opened on hover stays up while the comment is typed.
+function commentHere(): void {
+	if (drawing || selecting || dragFrom || moveDrag || snapping || freezing) return;
+	const p = lastPointer;
+	const el = p?.page ? pickable(pageElementAt(p.x, p.y)) : null;
+	if (!el) { showHint('Point at something on the page, then press C.'); return; }
+	hideHint();
+	holdPointer(true);
+	pickElement(el);
+	if (!hasDraft() && pointerHold?.draft) releasePointer();
+}
+
+// ---------- Freeze: the screen held as a picture ----------
+// F (or the tool bar's switch) lays the tab's own pixels under the ink, as they
+// stood: a hover state, an open menu, a frame of an animation. Every marking
+// tool then works on the picture, and the comment's shot is that picture. The
+// page behind it is held too: no scrolling, and nothing heard of the pointer.
+// Post, Esc or F again lets it go. Move and tried changes act on the element
+// itself, which the picture hides: they wait for the page to be live again.
+const stillEl = $('#fz-still');
+const freezeBtn = $<HTMLButtonElement>('#tl-freeze');
+const moveBtn = toolsEl.querySelector<HTMLButtonElement>('[data-tool="move"]');
+const FREEZE_TITLE = freezeBtn.title, TWEAK_TITLE = tweakBtn.title;
+const SCROLL_KEYS = new Set([' ', 'PageUp', 'PageDown', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home', 'End']);
+let stillAbort: AbortController | null = null;
+// Real pixels or nothing: the extension's capture, or this tab shared with the page.
+const canFreeze = (): boolean => extCapture || canCaptureTab();
+
+function syncFreeze(): void {
+	const on = !!still;
+	freezeBtn.hidden = !canFreeze();
+	freezeBtn.setAttribute('aria-pressed', String(on));
+	freezeBtn.setAttribute('aria-label', on ? 'Let the screen go' : 'Freeze the screen');
+	freezeBtn.title = on ? 'Let the screen go: the page is live again (F)' : FREEZE_TITLE;
+	overlay.classList.toggle('fz-on', on);
+	moveBtn?.setAttribute('aria-disabled', String(on));
+	tweakBtn.disabled = on;
+	tweakBtn.title = on ? 'Changes are tried on the live page. Press F to let the screen go first.' : TWEAK_TITLE;
+}
+
+async function freezeScreen(): Promise<void> {
+	if (still || freezing || !commenting || drawing || selecting || dragFrom || moveDrag || snapping) return;
+	freezing = true;
+	const heldBefore = !!pointerHold;
+	// From here the page believes the pointer stays where it is: what its
+	// scripts show on hover outlives the share prompt and the marking.
+	holdPointer();
+	try {
+		// No source of pixels yet (comment mode back from a reload, or a prompt
+		// declined earlier): the key or the click is the gesture the share prompt
+		// needs, and pressing F is asking for it.
+		if (!extCapture && !(tabVideo && tabStream?.active) && canCaptureTab()) {
+			captureRefused = false;
+			try { sessionStorage.removeItem(CAPTURE_DECLINED); } catch { /* storage blocked */ }
+			await startTabCapture();
+			captureDeferred = false;
+		}
+		const shot = commenting && !still ? await snapView() : null;
+		if (!shot || !commenting) {
+			if (!heldBefore) releasePointer();
+			if (commenting) {
+				showHint(canFreeze()
+					? 'No picture of the tab came back. Allow sharing this tab when the browser asks, then press F again.'
+					: 'Freeze needs a picture of the tab: Chrome or Edge on a computer, or the Gribou extension.');
+			}
+			return;
+		}
+		// The picture is the viewport, scrollbar included; its box is the page's own.
+		shot.canvas.style.width = innerWidth + 'px';
+		shot.canvas.style.height = innerHeight + 'px';
+		stillEl.replaceChildren(shot.canvas);
+		stillEl.style.left = shot.scrollX + 'px';
+		stillEl.style.top = shot.scrollY + 'px';
+		stillEl.style.width = document.documentElement.clientWidth + 'px';
+		stillEl.style.height = document.documentElement.clientHeight + 'px';
+		still = { shot, left: scrollX, top: scrollY };
+		stillAbort = new AbortController();
+		const signal = stillAbort.signal;
+		// The page stays where the picture was taken: the wheel and a finger over
+		// the marking surface, the keys that scroll, and whatever else moves it.
+		for (const r of roots) {
+			for (const type of ['wheel', 'touchmove']) {
+				r.addEventListener(type, (e) => {
+					const t = e.target as Node;
+					if (overlay.contains(t) && !popover.contains(t) && !hovercard.contains(t)) { e.preventDefault(); e.stopPropagation(); }
+				}, { passive: false, signal });
+			}
+		}
+		addEventListener('keydown', (e) => {
+			const target = keyEl(e);
+			if (!SCROLL_KEYS.has(e.key) || typesText(target)) return;
+			// On one of the widget's own controls the key keeps its meaning there
+			// (Space presses a button, arrows move in a list); it only stops
+			// scrolling the page from a button, which has no use for the others.
+			if (fromWidget(e)) {
+				if (e.key !== ' ' && target?.tagName === 'BUTTON') e.preventDefault();
+				return;
+			}
+			e.preventDefault();
+			e.stopImmediatePropagation();
+		}, { capture: true, signal });
+		addEventListener('scroll', () => {
+			if (still && (scrollX !== still.left || scrollY !== still.top)) scrollTo({ left: still.left, top: still.top, behavior: 'instant' });
+		}, { passive: true, signal });
+		// A window of another size is another view: the picture no longer fits it.
+		addEventListener('resize', () => thaw(), { signal });
+		// A draft already open goes on, on the picture: that is its view now.
+		// One that tries a change on the page keeps the "before" it has.
+		const proposes = allMarks().some((m) => changedOf(m.tweaks?.changes() ?? m.changes));
+		if ((popover.classList.contains('open') || hasDraft()) && !proposes) pendingShot = shot;
+		if (tweaks && !tweaks.el.hidden && tweaks.el.parentNode === twMount) {
+			tweaks.el.hidden = true;
+			syncComposer();
+			placePopover();
+		}
+		syncFreeze();
+		// Marking starts at once: out of Interact, and off Move.
+		if (tool === 'interact' || tool === 'move') setTool(markTool === 'move' ? 'select' : markTool, false);
+		placeTools();
+		showHint('Screen frozen. Mark it up · F or Esc lets it go.');
+		saveUi();
+	} finally {
+		freezing = false;
+	}
+}
+
+function thaw(tell = true): void {
+	if (!still) return;
+	still = null;
+	stillAbort?.abort();
+	stillAbort = null;
+	stillEl.replaceChildren();
+	syncFreeze();
+	releasePointer();
+	if (tell && commenting) showHint('The page is live again.');
+}
+
+function toggleFreeze(): void {
+	if (still) thaw();
+	else void freezeScreen();
+}
+freezeBtn.addEventListener('click', toggleFreeze);
+
 // ---------- screenshot fallback: DOM re-render around the stroke ----------
 // No live tab stream (see above). Renders only the smallest ancestor element
 // that contains the stroke (plus padding) — a full-body render takes 30 s+ on
@@ -5173,7 +5510,8 @@ let uiSaved = '';
 let draftTimer: ReturnType<typeof setTimeout> | undefined;
 let pendingRestore: { key: string; d: StoredDraft; deadline: number } | null = null;
 
-const uiSnapshot = (): UiState => ({ v: 1, menuOpen, commenting, inkVisible, showResolved, panelOpen, filtersOpen, tool });
+// Interact is passed through: the marking tool it goes back to is the one kept.
+const uiSnapshot = (): UiState => ({ v: 1, menuOpen, commenting, inkVisible, showResolved, panelOpen, filtersOpen, tool: tool === 'interact' ? markTool : tool });
 
 function saveUi(): void {
 	// Behind its stage (width mode) this copy leaves the saved state to the framed one.
@@ -5199,7 +5537,7 @@ async function restoreUi(again = false): Promise<void> {
 		showResolved = b(s.showResolved, showResolved);
 		panelOpen = b(s.panelOpen, panelOpen);
 		filtersOpen = b(s.filtersOpen, filtersOpen);
-		if (TOOLS.includes(s.tool as Tool)) setTool(s.tool as Tool, false);
+		if (TOOLS.includes(s.tool as Tool) && s.tool !== 'interact') setTool(s.tool as Tool, false);
 		if (menuOpen && inkVisible && s.commenting === true && !commenting) {
 			commenting = true;
 			captureDeferred = true;
@@ -5428,6 +5766,9 @@ function watchNavigation(): void {
 		lastPlace = place();
 		domVersion++;
 		leaveDraftPage();
+		// Another view: the picture of the one before it, and the pointer held on it, go.
+		thaw(false);
+		releasePointer();
 		// A thread open on the view just left has nothing to point at here.
 		if (activeThread && !comments.some((c) => c.id === activeThread && samePath(c.pageUrl))) activeThread = null;
 		renderAll();

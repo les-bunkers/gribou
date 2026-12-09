@@ -12,6 +12,10 @@ export const ICON = {
 	box: stroke('<rect x="4" y="5" width="16" height="14" rx="2" stroke-dasharray="3.2 3.2"/>'),
 	point: stroke('<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="2.6" fill="currentColor"/>'),
 	move: stroke('<path d="M12 3v18"/><path d="M3 12h18"/><path d="m9 6 3-3 3 3"/><path d="m9 18 3 3 3-3"/><path d="m6 9-3 3 3 3"/><path d="m18 9 3 3-3 3"/>'),
+	// A hand with its first finger out: the pointer a link gives.
+	interact: stroke('<path d="M9 12.5V5.2a1.7 1.7 0 0 1 3.4 0V11"/><path d="M12.4 10.4a1.6 1.6 0 0 1 3.2 0v1.2"/><path d="M15.6 11.3a1.6 1.6 0 0 1 3.2 0v3.4a6.3 6.3 0 0 1-6.3 6.3h-.9a5.6 5.6 0 0 1-4.4-2.1l-3-3.9a1.65 1.65 0 0 1 2.5-2.1L9 15"/>'),
+	freeze: stroke('<path d="M12 2.5v19"/><path d="m3.8 7.25 16.4 9.5"/><path d="m20.2 7.25-16.4 9.5"/><path d="m9.3 4.4 2.7 2.5 2.7-2.5"/><path d="m9.3 19.6 2.7-2.5 2.7 2.5"/>'
+		+ '<path d="M6.78 5.86 7.59 9.44 4.07 10.53"/><path d="M17.22 5.86 16.41 9.44 19.93 10.53"/><path d="M6.78 18.14 7.59 14.56 4.07 13.47"/><path d="M17.22 18.14 16.41 14.56 19.93 13.47"/>', 1.7),
 	text: stroke('<path d="M5 7V5h14v2"/><path d="M12 5v14"/><path d="M9 19h6"/>'),
 	mic: stroke('<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0"/><path d="M12 17.5V21"/>'),
 	sliders: stroke('<path d="M4 7h9"/><path d="M17 7h3"/><circle cx="15" cy="7" r="2"/><path d="M4 17h3"/><path d="M11 17h9"/><circle cx="9" cy="17" r="2"/>'),
@@ -36,16 +40,19 @@ const VIS_BUTTONS = `
 
 // Comment-mode tool bar. #pen-exit lives in it: the way out of comment mode
 // when the host page hides the button stack. #tl-grip drags the bar off
-// whatever it covers.
+// whatever it covers. Interact is the one tool that marks nothing: the page
+// answers the pointer. #tl-freeze holds the screen as a picture to mark up.
 export const TOOLS_HTML = `
 <button type="button" id="tl-grip" aria-label="Move the tool bar" title="Drag to move the tool bar. Double-click puts it back.">${ICON.grip}</button>
-<div class="tl-seg" role="radiogroup" aria-label="How to mark the page">
+<div class="tl-seg" role="radiogroup" aria-label="What the pointer does">
 	<button type="button" role="radio" data-tool="select" aria-checked="true" title="Select: click an element, drag a box (V)">${ICON.select}<span>Select</span></button>
 	<button type="button" role="radio" data-tool="pen" aria-checked="false" title="Draw freehand (D). Shift+click: a straight line from your last point">${ICON.pen}<span>Draw</span></button>
 	<button type="button" role="radio" data-tool="arrow" aria-checked="false" title="Arrow (A)">${ICON.arrow}<span>Arrow</span></button>
 	<button type="button" role="radio" data-tool="rect" aria-checked="false" title="Box: drag a rectangle, even over text (B)">${ICON.box}<span>Box</span></button>
 	<button type="button" role="radio" data-tool="move" aria-checked="false" title="Move: drag an element where it should go (M)">${ICON.move}<span>Move</span></button>
+	<button type="button" role="radio" data-tool="interact" aria-checked="false" title="Interact: the page answers the pointer (I). Hold I for a quick pass. C comments on what you point at">${ICON.interact}<span>Interact</span></button>
 </div>
+<button type="button" id="tl-freeze" aria-pressed="false" aria-label="Freeze the screen" title="Freeze the screen as it is (F). For a hover state: point at it, then press F" hidden>${ICON.freeze}</button>
 <button id="pen-exit" type="button">Done</button>`;
 
 export const THEATER_HTML = `
@@ -128,6 +135,17 @@ export const EXTRA_CSS = `
 	#overlay.commenting.tool-pen,#overlay.commenting.tool-arrow,#overlay.commenting.tool-rect,#overlay.commenting.tool-move{touch-action:none}
 	#overlay.commenting.tool-move{cursor:move}
 	#overlay.commenting.moving{cursor:grabbing}
+	/* Interact: the marking surface lets the pointer through, and the page under
+	   the marks answers it. Pins, the comment box and video badges keep theirs. */
+	#overlay.commenting.tool-interact{pointer-events:none;cursor:auto}
+	/* Freeze: the screen as it stood, a picture under the ink, cut to the page's
+	   own box (the scrollbar's strip stays the browser's). Its ring says that what
+	   shows is no longer the page itself. */
+	#fz-still{position:absolute;display:none;overflow:hidden;pointer-events:none}
+	#overlay.fz-on #fz-still{display:block}
+	#overlay.fz-on{touch-action:none}
+	#fz-still canvas{display:block}
+	#fz-still::after{content:'';position:absolute;inset:0;box-shadow:inset 0 0 0 3px #8FD3FF,inset 0 0 0 4px rgba(23,22,27,.45)}
 	/* A move: dashed ghost where the element stood, then arrow + outline where it stands. */
 	#ink path.shape-ghost{stroke-width:2;stroke-dasharray:6 5;fill:rgba(255,77,46,.04)}
 	#ink path.shape-move{stroke-width:2.25}
@@ -176,16 +194,36 @@ export const EXTRA_CSS = `
 	.tl-seg button[aria-checked="true"]:hover{background:#E9E8EE;color:var(--ink)}
 	.tl-seg button:focus-visible{outline:2px solid #fff;outline-offset:2px}
 	.tl-seg button svg{width:16px;height:16px;flex-shrink:0;pointer-events:none}
+	/* Move drags the element itself, which a held screen hides. */
+	.tl-seg button[aria-disabled="true"],.tl-seg button[aria-disabled="true"]:hover{background:none;color:rgba(255,255,255,.5);cursor:default}
+	.tl-seg button[aria-disabled="true"]:active{scale:none}
+	/* A switch, not a tool: lit for as long as the screen is held. */
+	#tl-freeze{position:relative;flex:none;width:36px;height:36px;padding:0;border:none;border-radius:999px;background:none;
+		color:rgba(255,255,255,.76);cursor:pointer;display:inline-flex;align-items:center;justify-content:center;
+		transition:background-color .24s var(--ease-out),color .24s var(--ease-out),scale .24s var(--ease-out)}
+	#tl-freeze[hidden]{display:none}
+	#tl-freeze::after{content:'';position:absolute;inset:-5px -1px}
+	#tl-freeze:hover{background:rgba(255,255,255,.14);color:#fff;transition-duration:.16s}
+	#tl-freeze:active{scale:.96;transition-duration:.08s}
+	#tl-freeze[aria-pressed="true"]{background:#BFE6FF;color:var(--ink)}
+	#tl-freeze[aria-pressed="true"]:hover{background:#A6D9F8;color:var(--ink)}
+	#tl-freeze:focus-visible{outline:2px solid #fff;outline-offset:2px}
+	#tl-freeze svg{width:16px;height:16px;pointer-events:none}
 	#tools #pen-exit{position:static;translate:none;height:36px;padding:0 16px;box-shadow:none;background:var(--accent-strong);font-size:13px;
 		transition:background-color .24s var(--ease-out),scale .24s var(--ease-out)}
 	#tools #pen-exit:hover{background:var(--accent-ink);transition-duration:.16s}
 	#tools #pen-exit:active{scale:.96;transition-duration:.08s}
 	#tools #pen-exit:focus-visible{outline:2px solid #fff;outline-offset:2px}
-	/* Phone: icons only, and off the bottom-left corner where the button stack lives. */
-	@media (max-width:520px){.tl-seg button span{display:none}.tl-seg button{padding:0 12px}
-		#tools{left:auto;right:12px;translate:none}}
-	/* The narrowest phones: the grip must not push the bar off the screen. */
-	@media (max-width:360px){.tl-seg button{padding:0 10px}#tl-grip{width:22px}}
+	/* Six tools with their names take about 650px, centred: under 880px that
+	   would reach the button stack in the bottom-left corner. Icons only. */
+	@media (max-width:880px){.tl-seg button span{display:none}.tl-seg button{padding:0 12px}}
+	/* Phone: off the bottom-left corner where the button stack lives, and no
+	   wider with six tools than it was with five. */
+	@media (max-width:520px){#tools{left:auto;right:12px;translate:none}.tl-seg{gap:0}.tl-seg button{padding:0 9px}}
+	/* The narrowest phones: the bar must not run off the screen. */
+	@media (max-width:360px){#tl-grip{width:22px}#tools{gap:4px}#tools #pen-exit{padding:0 12px}}
+	/* A window this narrow that can still freeze is a desktop one squeezed: F does it. */
+	@media (max-width:350px){#tools #tl-freeze{display:none}}
 
 	/* ---------- videos on the page ---------- */
 	#vbadges{position:absolute;top:0;left:0}
@@ -255,6 +293,8 @@ export const EXTRA_CSS = `
 	.icon-btn::after{content:'';position:absolute;inset:-4px -1px}
 	.icon-btn:hover{background:rgba(23,22,27,.07);color:var(--ink);transition-duration:.16s}
 	.icon-btn:active{scale:.96;transition-duration:.08s}
+	.icon-btn:disabled,.icon-btn:disabled:hover{background:none;color:var(--muted);opacity:.45;cursor:default}
+	.icon-btn:disabled:active{scale:none}
 	.icon-btn.on{background:var(--accent-soft);color:var(--accent-ink)}
 	.private .icon-btn.on{background:var(--private-soft);color:var(--private)}
 	.icon-btn svg{width:16px;height:16px;pointer-events:none}
