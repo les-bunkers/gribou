@@ -3340,7 +3340,10 @@ function aiSetup(token: string, exp: number): string {
 		'Send on every request: Authorization: Bearer <token>, plus any User-Agent header.',
 		'',
 		`This page's comments: GET /api/rooms/${ROOM}/comments`,
-		`Every page of this site: GET /api/rooms/${BASE_ROOM}/family (one room per URL, with open counts)`,
+		`Related rooms: GET /api/rooms/${ROOM}/family lists the family root and its child rooms with open counts. Other pages on the same site can belong to separate families.`,
+		(owner
+			? `For site-wide feedback, use GET /api/index. Filter rooms by the exact host ${location.host} (including the port) in pageUrl or the host portion of url. Read GET /api/rooms/<room>/comments for each matching room with comments. Recheck the index before reporting what's left. If any reads fail, report partial coverage.`
+			: 'For feedback across the whole site, ask the owner to run a site-wide check. A single family can omit other pages.'),
 		'Reply: POST /api/rooms/<room>/comments/<id>/replies  {"text": "..."}',
 		'Mark done: POST /api/rooms/<room>/comments/<id>/resolve  {"resolved": true}',
 		'Add a comment: POST /api/rooms/<room>/comments  {"text", "points": [[x,y],...], "pin": [x,y], "viewportW", "pageUrl", "visibility": "public" | "private"}',
