@@ -35,7 +35,9 @@ export interface TextAnchor {
  *  styles / textEdit: changes the reviewer tried on that element and proposes.
  *  marks: every mark of a comment made of several (or of one move), each with
  *    its own anchor and element; top-level points hold all their strokes.
- *  afterShot: set by the server once the "after" screenshot is stored. */
+ *  afterShot: set by the server once the "after" screenshot is stored.
+ *  refShot: set by the server once an image the reviewer attached as a
+ *    reference is stored (`<id>.ref.png`). */
 export interface CommentExtra {
 	media?: {
 		id: string; t: number; kind: 'stream' | 'file'; src?: string; duration?: number; title?: string; aspect?: number;
@@ -47,6 +49,7 @@ export interface CommentExtra {
 	textEdit?: { from: string; to: string };
 	marks?: CommentMark[];
 	afterShot?: boolean;
+	refShot?: boolean;
 }
 export type MarkShape = 'pick' | 'rect' | 'arrow' | 'pen' | 'point' | 'move';
 export interface ElementInfo { tag: string; cls?: string; text?: string }
@@ -542,12 +545,14 @@ export class FeedbackRoom extends DurableObject<Env> {
 
 		const shotMatch = path.match(/^\/comments\/([\w-]+)\/shot$/);
 		if (shotMatch && request.method === 'POST') {
-			// The "after" picture (the page with the proposed change on) is flagged
-			// in the extra column; the main shot keeps its own column.
-			if (url.searchParams.get('kind') === 'after') {
+			// The "after" picture (the page with the proposed change on) and a
+			// reference image are flagged in the extra column; the main shot keeps
+			// its own column.
+			const kind = url.searchParams.get('kind');
+			if (kind === 'after' || kind === 'ref') {
 				this.sql.exec(
-					`UPDATE comments SET extra=json_set(COALESCE(extra,'{}'),'$.afterShot',json('true')) WHERE id=?`,
-					shotMatch[1]
+					`UPDATE comments SET extra=json_set(COALESCE(extra,'{}'),?,json('true')) WHERE id=?`,
+					kind === 'after' ? '$.afterShot' : '$.refShot', shotMatch[1]
 				);
 			} else this.sql.exec('UPDATE comments SET has_shot=1 WHERE id=?', shotMatch[1]);
 			this.broadcast();

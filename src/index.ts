@@ -150,7 +150,7 @@ function textAnchorOf(value: unknown): TextAnchor | undefined {
 
 const SHAPES = ['pick', 'rect', 'arrow', 'pen', 'point', 'move'] as const;
 const CSS_PROP_RE = /^-{0,2}[a-z][a-z0-9-]{0,48}$/;
-const EXTRA_KEYS = ['media', 'shape', 'el', 'styles', 'textEdit', 'marks', 'afterShot', 'extra'];
+const EXTRA_KEYS = ['media', 'shape', 'el', 'styles', 'textEdit', 'marks', 'afterShot', 'refShot', 'extra'];
 const MAX_MARKS = 16;
 
 const str = (x: unknown, cap: number): string | undefined => (typeof x === 'string' && x.trim() ? x.slice(0, cap) : undefined);
@@ -351,10 +351,11 @@ function personalize(rows: RegistryRow[], principal: string): unknown[] {
 interface RawComment { id: string; page_url: string | null; has_shot: number; resolved: number; extra?: string | null }
 
 // Every R2 object a comment owns, by file name: its shot and, once stored,
-// its "after" shot (flagged in the extra column).
+// its "after" shot and its reference image (both flagged in the extra column).
 const shotFiles = (comments: RawComment[]): string[] => comments.flatMap((c) => [
 	...(c.has_shot ? [`${c.id}.png`] : []),
 	...(String(c.extra ?? '').includes('"afterShot":true') ? [`${c.id}.after.png`] : []),
+	...(String(c.extra ?? '').includes('"refShot":true') ? [`${c.id}.ref.png`] : []),
 ]);
 interface RawReply { comment_id: string }
 
@@ -650,18 +651,19 @@ export default {
 
 				// Screenshots to/from R2
 				// <id>.png = the page as the reviewer saw it; <id>.after.png = the
-				// same view with the comment's proposed change on (moves, styles).
-				const shotMatch = rest.match(/^\/shots\/([\w-]+)(\.after)?\.png$/);
+				// same view with the comment's proposed change on (moves, styles);
+				// <id>.ref.png = an image the reviewer attached as a reference.
+				const shotMatch = rest.match(/^\/shots\/([\w-]+)(\.after|\.ref)?\.png$/);
 				if (shotMatch) {
-					const after = !!shotMatch[2];
-					const key = `${room}/${shotMatch[1]}${after ? '.after' : ''}.png`;
+					const kind = (shotMatch[2] ?? '').slice(1);
+					const key = `${room}/${shotMatch[1]}${shotMatch[2] ?? ''}.png`;
 					const seen = await stub.fetch(`https://room/comments/${shotMatch[1]}/visible?viewer=${encodeURIComponent(principalOf(session))}`);
 					if (!seen.ok) return withCors(request, json({ error: 'not found' }, 404));
 					if (request.method === 'POST') {
 						const len = Number(request.headers.get('Content-Length') ?? '0');
 						if (!len || len > MAX_SHOT_BYTES) return withCors(request, json({ error: 'shot too large' }, 413));
 						await env.SHOTS.put(key, request.body, { httpMetadata: { contentType: 'image/png' } });
-						await stub.fetch(`https://room/comments/${shotMatch[1]}/shot${after ? '?kind=after' : ''}`, { method: 'POST' });
+						await stub.fetch(`https://room/comments/${shotMatch[1]}/shot${kind ? `?kind=${kind}` : ''}`, { method: 'POST' });
 						return withCors(request, json({ ok: true }));
 					}
 					const obj = await env.SHOTS.get(key);
@@ -1052,7 +1054,7 @@ export default {
 						body: JSON.stringify({ text, requester: { email: session.email, name: session.name, role: session.role }, viewer: principalOf(session) }),
 					});
 					if (!res.ok) return withCors(request, json({ error: 'forbidden' }, res.status));
-					if (action === 'delete') ctx.waitUntil(env.SHOTS.delete([`${room}/${cid}.png`, `${room}/${cid}.after.png`]));
+					if (action === 'delete') ctx.waitUntil(env.SHOTS.delete([`${room}/${cid}.png`, `${room}/${cid}.after.png`, `${room}/${cid}.ref.png`]));
 					ctx.waitUntil(touchRegistry(env, room, await res.json<RoomCounts>()));
 					return withCors(request, json({ ok: true }));
 				}

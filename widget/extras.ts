@@ -57,16 +57,6 @@ export const TOOLS_HTML = `
 
 export const THEATER_HTML = `
 <div class="vt-card" tabindex="-1">
-	<header class="vt-bar">
-		<div class="vt-title"><h2>Video review</h2><span id="vt-name"></span></div>
-		<div class="vt-tools" role="radiogroup" aria-label="How to mark the frame">
-			<button type="button" role="radio" data-vtool="arrow" aria-checked="true" title="Arrow: drag from its tail to its tip">${ICON.arrow}<span>Arrow</span></button>
-			<button type="button" role="radio" data-vtool="pen" aria-checked="false" title="Draw freehand. Shift+click: a straight line from your last point">${ICON.pen}<span>Draw</span></button>
-			<button type="button" role="radio" data-vtool="rect" aria-checked="false" title="Box: drag a rectangle">${ICON.box}<span>Box</span></button>
-		</div>
-		<span id="vt-count"></span>
-		<button type="button" class="fx-icon" id="vt-exit" aria-label="Close video review" title="Close (Esc)">${ICON.x}</button>
-	</header>
 	<div class="vt-body">
 		<section class="vt-main" aria-label="Player">
 			<div class="vt-stage" id="vt-stage">
@@ -74,14 +64,18 @@ export const THEATER_HTML = `
 					<svg id="vt-ink" aria-hidden="true"></svg>
 					<div id="vt-hit"></div>
 					<div id="vt-pins"></div>
+					<div class="vt-spot" id="vt-spot" hidden>
+						<textarea id="vt-spot-input" rows="1" placeholder="What should change here?" aria-label="Note for this spot"></textarea>
+						<button type="button" id="vt-spot-send" aria-label="Post note" title="Post (Enter)" disabled>${ICON.up}</button>
+					</div>
 				</div>
 				<p class="vt-notice" id="vt-notice" role="status"></p>
 			</div>
 			<div class="vt-transport" id="vt-transport">
-				<button type="button" class="vt-btn" id="vt-play" aria-label="Play" title="Play / pause (Space)">${ICON.play}</button>
+				<button type="button" class="vt-btn" id="vt-play" aria-label="Play" title="Play / pause (Space, or Alt+P while you type)">${ICON.play}</button>
 				<span id="vt-time" aria-live="off"><span id="vt-clock"><b id="vt-now">0:00.000</b><span id="vt-len"> / 0:00</span></span><span id="vt-frameno"></span></span>
 				<div class="vt-rail">
-					<button type="button" class="vt-btn vt-io" id="vt-in" aria-pressed="false" aria-label="Start the note here" title="Start the note here: in point (I)">In</button>
+					<button type="button" class="vt-btn vt-io" id="vt-in" aria-pressed="false" aria-label="Start the note here" title="Start the note here: in point (I, or Alt+I while you type)">In</button>
 					<div class="vt-track" id="vt-track" role="slider" tabindex="0" aria-label="Position in the video" aria-valuemin="0" aria-valuemax="0" aria-valuenow="0">
 						<div id="vt-fill"></div>
 						<div id="vt-spans"></div>
@@ -89,7 +83,7 @@ export const THEATER_HTML = `
 						<div id="vt-head"></div>
 						<div id="vt-tip" role="tooltip"></div>
 					</div>
-					<button type="button" class="vt-btn vt-io" id="vt-out" aria-pressed="false" aria-label="End the note here" title="End the note here: out point (O)">Out</button>
+					<button type="button" class="vt-btn vt-io" id="vt-out" aria-pressed="false" aria-label="End the note here" title="End the note here: out point (O, or Alt+O while you type)">Out</button>
 				</div>
 				<button type="button" class="vt-btn" id="vt-prev" aria-label="Previous note" title="Previous note (↑)">${ICON.prev}</button>
 				<button type="button" class="vt-btn" id="vt-next" aria-label="Next note" title="Next note (↓)">${ICON.next}</button>
@@ -97,7 +91,18 @@ export const THEATER_HTML = `
 				<button type="button" class="vt-btn" id="vt-mute" aria-label="Mute" title="Mute (M)">${ICON.sound}</button>
 			</div>
 		</section>
+		<div class="vt-split" id="vt-split" role="separator" aria-orientation="vertical" tabindex="0" aria-label="Width of the notes column" title="Drag to resize. Double-click for the usual width"></div>
 		<aside class="vt-side" aria-label="Notes">
+			<header class="vt-head">
+				<h2 id="vt-name"></h2>
+				<div class="vt-tools" role="radiogroup" aria-label="How to mark the frame">
+					<button type="button" role="radio" data-vtool="arrow" aria-checked="true" title="Arrow: drag from its tail to its tip">${ICON.arrow}<span>Arrow</span></button>
+					<button type="button" role="radio" data-vtool="pen" aria-checked="false" title="Draw freehand. Shift+click: a straight line from your last point">${ICON.pen}<span>Draw</span></button>
+					<button type="button" role="radio" data-vtool="rect" aria-checked="false" title="Box: drag a rectangle">${ICON.box}<span>Box</span></button>
+				</div>
+				<span id="vt-count"></span>
+				<button type="button" class="fx-icon" id="vt-exit" aria-label="Close video review" title="Close (Esc)">${ICON.x}</button>
+			</header>
 			<div id="vt-feed"></div>
 			<form id="vt-compose">
 				<div class="vis" role="radiogroup" aria-label="Who sees this note">${VIS_BUTTONS}</div>
@@ -105,6 +110,11 @@ export const THEATER_HTML = `
 					<span class="vt-stamp" id="vt-stamp">${ICON.clock}<span id="vt-stamp-text"></span><input id="vt-manual" aria-label="Time of the note: minutes:seconds, or a stretch like 1:15-1:30" value="0:00" hidden><button type="button" id="vt-unpin" aria-label="Clear the in and out points" title="Clear the in and out points" hidden>${ICON.x}</button></span>
 					<span id="vt-marks"></span>
 					<span id="vt-hint"></span>
+				</div>
+				<div class="vt-ref" id="vt-ref" hidden>
+					<canvas id="vt-ref-thumb" width="0" height="0" aria-hidden="true"></canvas>
+					<span>Reference image</span>
+					<button type="button" class="vt-link" id="vt-ref-x">Remove</button>
 				</div>
 				<div class="fx-box vt-box">
 					<textarea id="vt-input" rows="1" placeholder="What should change at this moment?" aria-label="Note"></textarea>
@@ -274,6 +284,10 @@ export const EXTRA_CSS = `
 	.shot.pair{display:grid;gap:1px;background:rgba(0,0,0,.1)}
 	.shot.pair figure{position:relative;margin:0;background:#F6F6F4}
 	.shot.pair img,.shot.pair canvas,.shot.pair svg{max-height:150px}
+	/* The image a reviewer pasted into a video note, under the note's frame. */
+	.shot.ref{margin-top:-4px}
+	.shot.ref figure{position:relative;margin:0}
+	.shot.ref img,.shot.ref canvas{max-height:120px}
 	.shot figcaption,.fx-pair figcaption{position:absolute;left:8px;top:8px;padding:4px 8px;border-radius:99px;background:rgba(23,22,27,.78);
 		color:#fff;font-size:10.5px;font-weight:600;line-height:1;letter-spacing:.02em;pointer-events:none}
 	.fx-pair{display:flex;flex-direction:column;gap:16px;width:100%;max-height:100%}
@@ -417,19 +431,25 @@ export const EXTRA_CSS = `
 	#fx-shot .vshot .vtime svg{width:11px;height:11px}
 
 	/* ---------- video theater ---------- */
-	#theater{position:fixed;inset:0;z-index:7;display:flex;padding:16px;background:rgba(23,22,27,0);visibility:hidden;pointer-events:auto;
+	#theater{position:fixed;inset:0;z-index:7;display:flex;justify-content:center;padding:16px;background:rgba(23,22,27,0);visibility:hidden;pointer-events:auto;
 		transition:background-color .16s ease-in,visibility 0s linear .16s}
 	#theater.open{visibility:visible;background:rgba(23,22,27,.45);transition:background-color .24s var(--ease-out),visibility 0s}
-	.vt-card{flex:1;min-width:0;min-height:0;display:flex;flex-direction:column;background:rgba(255,255,255,.9);
-		-webkit-backdrop-filter:var(--glass-blur);backdrop-filter:var(--glass-blur);box-shadow:var(--glass-shadow);border-radius:28px;
-		overflow:hidden;outline:none;--muted:#56555D;opacity:0;scale:.985;transition:opacity .14s ease-in,scale .14s ease-in}
+	/* As wide as the video needs (--vt-card, set by the theater's layout), centred.
+	   The card paints no surface of its own: the player and the notes each draw
+	   theirs out to the card's corners, so no light pixel of one shows along the
+	   rounded edge of the other at a fractional display scale. --vt-r is the
+	   card's corner; the frame inside the player's 16px margin takes --vt-fr. */
+	.vt-card{--vt-r:28px;--vt-fr:calc(var(--vt-r) - 16px);flex:0 1 auto;width:var(--vt-card,100%);min-width:0;min-height:0;display:flex;flex-direction:column;
+		box-shadow:0 0 0 1px rgba(23,22,27,.07),0 2px 6px -2px rgba(23,22,27,.08),0 12px 32px -10px rgba(23,22,27,.16),0 32px 64px -28px rgba(23,22,27,.2);
+		border-radius:var(--vt-r);overflow:hidden;outline:none;--muted:#56555D;opacity:0;scale:.985;transition:opacity .14s ease-in,scale .14s ease-in}
 	#theater.open .vt-card{opacity:1;scale:1;transition:opacity .26s var(--ease-out),scale .26s var(--ease-out)}
-	/* 10px right: the 36px close button sits as far from the side as from the top */
-	.vt-bar{display:flex;align-items:center;gap:12px;height:56px;flex-shrink:0;padding:0 10px 0 20px}
-	.vt-title{flex:1;min-width:0;display:flex;align-items:baseline;gap:10px}
-	.vt-title h2{margin:0;font-size:15px;line-height:var(--lh-head);font-weight:var(--w-head);letter-spacing:0;color:var(--ink);white-space:nowrap}
-	#vt-name{min-width:0;font-size:12px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-	#vt-count{font-size:12px;color:var(--muted);white-space:nowrap;font-variant-numeric:tabular-nums}
+	/* The notes column's own top row: the video's name when there is room, the
+	   marking tools, the count, the way out. 10px right: the 36px close button
+	   sits as far from the side as from the top. */
+	.vt-head{display:flex;align-items:center;gap:12px;height:56px;flex-shrink:0;padding:0 10px 0 12px;border-bottom:1px solid rgba(23,22,27,.07)}
+	#vt-name{flex:1;min-width:0;margin:0 0 0 4px;font-size:13px;line-height:1.3;font-weight:var(--w-head);letter-spacing:0;color:var(--ink);
+		overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+	#vt-count{margin-left:auto;font-size:12px;color:var(--muted);white-space:nowrap;font-variant-numeric:tabular-nums}
 	.vt-tools{display:flex;gap:2px;padding:2px;border-radius:10px;background:rgba(23,22,27,.06)}
 	.vt-tools button{position:relative;height:30px;padding:0 11px 0 9px;border:none;border-radius:8px;background:none;color:var(--muted);cursor:pointer;
 		display:inline-flex;align-items:center;gap:5px;font-size:12px;font-weight:500;line-height:1;white-space:nowrap;
@@ -440,13 +460,27 @@ export const EXTRA_CSS = `
 	.vt-tools button[aria-checked="true"]{background:var(--surface);color:var(--ink);box-shadow:var(--ring)}
 	.vt-tools button[aria-checked="true"]:hover{background:#F1F0F5}
 	.vt-tools button svg{width:14px;height:14px;flex-shrink:0;pointer-events:none}
-	.vt-body{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr) min(400px,36vw)}
-	.vt-main{min-width:0;min-height:0;display:flex;flex-direction:column;background:#131217;color:#fff}
+	.vt-body{position:relative;flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr) var(--vt-side,min(400px,36vw))}
+	.vt-main{min-width:0;min-height:0;display:flex;flex-direction:column;background:#131217;color:#fff;border-radius:var(--vt-r) 0 0 var(--vt-r)}
+	/* The line between the player and the notes: drag it, or focus it and use the
+	   arrow keys. 14px wide over the seam, so it is easy to catch. */
+	.vt-split{position:absolute;top:0;bottom:0;right:calc(var(--vt-side,min(400px,36vw)) - 7px);z-index:3;width:14px;cursor:col-resize;touch-action:none;outline:none}
+	.vt-split::before{content:'';position:absolute;top:0;bottom:0;left:6px;width:2px;background:var(--accent);opacity:0;
+		transition:opacity .24s var(--ease-out),scale .24s var(--ease-out)}
+	.vt-split::after{content:'';position:absolute;top:50%;left:5px;width:4px;height:36px;margin-top:-18px;border-radius:99px;background:#8F8E98;
+		box-shadow:0 0 0 1px rgba(19,18,23,.3);transition:background-color .24s var(--ease-out),scale .24s var(--ease-out)}
+	.vt-split:hover::before,.vt-split:focus-visible::before,.vt-split.dragging::before{opacity:1;transition-duration:.16s}
+	.vt-split:hover::after,.vt-split:focus-visible::after{background:var(--accent);scale:1 1.2;transition-duration:.16s}
+	.vt-split.dragging::before{scale:2 1;transition-duration:.08s}
+	.vt-split.dragging::after{background:var(--accent-strong);scale:1.5 .9;transition-duration:.08s}
+	.vt-card[data-vis="private"] .vt-split::before,.vt-card[data-vis="private"] .vt-split:hover::after,
+	.vt-card[data-vis="private"] .vt-split:focus-visible::after{background:var(--private)}
+	.vt-card[data-vis="private"] .vt-split.dragging::after{background:var(--private-strong)}
 	.vt-stage{position:relative;flex:1;min-height:0;display:flex;align-items:center;justify-content:center;overflow:hidden}
 	/* The frame does not clip: a pin near the top edge stands above it. */
-	.vt-frame{position:relative;flex:none;border-radius:10px;background:#000;
+	.vt-frame{position:relative;flex:none;border-radius:var(--vt-fr);background:#000;
 		box-shadow:0 0 0 1px rgba(255,255,255,.09),0 24px 60px -24px rgba(0,0,0,.8)}
-	.vt-frame>video,.vt-frame>iframe{position:absolute;inset:0;width:100%;height:100%;border:0;border-radius:10px;display:block;background:#000}
+	.vt-frame>video,.vt-frame>iframe{position:absolute;inset:0;width:100%;height:100%;border:0;border-radius:var(--vt-fr);display:block;background:#000}
 	.vt-frame>video{object-fit:contain}
 	#vt-ink{position:absolute;inset:0;width:100%;height:100%;overflow:visible;pointer-events:none}
 	#vt-ink path{fill:none;stroke:var(--accent);stroke-width:3.5;stroke-linecap:round;stroke-linejoin:round;
@@ -471,7 +505,19 @@ export const EXTRA_CSS = `
 	.vt-notice{position:absolute;left:50%;top:14px;translate:-50% 0;width:max-content;max-width:calc(100% - 40px);margin:0;padding:8px 14px;
 		border-radius:10px;background:rgba(0,0,0,.78);color:#fff;font-size:12.5px;line-height:1.45;text-align:center;text-wrap:pretty}
 	.vt-notice:empty{display:none}
-	.vt-transport{display:flex;align-items:center;gap:8px;height:64px;flex-shrink:0;padding:0 14px 0 12px}
+	/* A note written on the frame itself, beside the mark it is about. The same
+	   words as the composer's box: either one posts them. */
+	.vt-spot{position:absolute;left:0;top:0;z-index:2;width:264px;max-width:calc(100% - 16px);display:flex;align-items:flex-end;gap:6px;padding:5px 5px 5px 12px;
+		border-radius:16px;background:#fff;color:var(--ink);box-shadow:0 0 0 1px rgba(23,22,27,.14),0 12px 28px -8px rgba(0,0,0,.65);
+		transition:box-shadow .24s var(--ease-out)}
+	.vt-spot[hidden]{display:none}
+	.vt-spot:hover{box-shadow:0 0 0 1px rgba(23,22,27,.34),0 12px 28px -8px rgba(0,0,0,.65);transition-duration:.16s}
+	.vt-spot:focus-within{box-shadow:0 0 0 2px var(--accent),0 12px 28px -8px rgba(0,0,0,.65);transition-duration:.08s}
+	.vt-card[data-vis="private"] .vt-spot:focus-within{box-shadow:0 0 0 2px var(--private),0 12px 28px -8px rgba(0,0,0,.65)}
+	#vt-spot-input{flex:1;min-width:0;border:none;outline:none;resize:none;background:none;padding:5px 0;font-size:14px;line-height:var(--lh-body);color:var(--ink);
+		max-height:120px;font-family:inherit}
+	/* 11px on both sides: the play button sits as far from the left edge as from the bottom one. */
+	.vt-transport{display:flex;align-items:center;gap:8px;height:64px;flex-shrink:0;padding:0 14px 0 11px}
 	#theater.failed .vt-transport{display:none}
 	.vt-btn{position:relative;width:38px;height:38px;flex-shrink:0;border:none;border-radius:50%;background:none;color:rgba(255,255,255,.84);
 		cursor:pointer;display:inline-flex;align-items:center;justify-content:center;
@@ -536,7 +582,9 @@ export const EXTRA_CSS = `
 		box-shadow:0 6px 20px -6px rgba(0,0,0,.6);opacity:0;visibility:hidden;transition:opacity .12s ease-in,visibility 0s linear .12s}
 	#vt-tip.on{opacity:1;visibility:visible;transition:opacity .16s var(--ease-out),visibility 0s}
 	#vt-tip b{margin-right:6px;font-weight:600;font-variant-numeric:tabular-nums}
-	.vt-side{min-width:0;min-height:0;display:flex;flex-direction:column}
+	.vt-side{min-width:0;min-height:0;display:flex;flex-direction:column;background:rgba(255,255,255,.9);
+		-webkit-backdrop-filter:var(--glass-blur);backdrop-filter:var(--glass-blur);box-shadow:inset 0 0 0 1px rgba(255,255,255,.55);
+		border-radius:0 var(--vt-r) var(--vt-r) 0}
 	#vt-feed{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:rgba(23,22,27,.22) transparent;padding:12px}
 	.vt-empty{margin:0;padding:36px 20px;font-size:13px;line-height:var(--lh-body);color:var(--muted);text-align:center;text-wrap:balance}
 	.vt-note{display:grid;grid-template-columns:auto minmax(0,1fr);gap:10px;margin-bottom:8px;padding:10px 12px;border-radius:16px;
@@ -570,6 +618,16 @@ export const EXTRA_CSS = `
 	.vt-note-head span{white-space:nowrap}
 	.vt-note-head .t-num{margin-left:auto}
 	.vt-note-text{margin:3px 0 0;font-size:13.5px;line-height:var(--lh-body);color:#2C2B33;white-space:pre-wrap;text-wrap:pretty;overflow-wrap:anywhere}
+	/* The image pasted into a note: small under its words, full width on a click. */
+	.vt-refimg{display:block;max-width:100%;margin:8px 0 0;padding:0;border:none;border-radius:10px;background:#F6F6F4;overflow:hidden;cursor:zoom-in;
+		outline:1px solid rgba(23,22,27,.12);outline-offset:-1px;transition:outline-color .24s var(--ease-out),scale .24s var(--ease-out)}
+	.vt-refimg img,.vt-refimg canvas{display:block;width:auto;height:auto;max-width:100%;max-height:96px}
+	.vt-refimg.big{cursor:zoom-out}
+	.vt-refimg.big img,.vt-refimg.big canvas{width:100%;max-height:none}
+	.vt-refimg:hover{outline-color:rgba(255,77,46,.7);transition-duration:.16s}
+	.vt-refimg:active{scale:.98;transition-duration:.08s}
+	.vt-refimg:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+	.vt-note.private .vt-refimg:hover{outline-color:rgba(110,75,232,.7)}
 	.vt-more{margin-top:4px;font-size:11.5px;color:var(--muted)}
 	.vt-replies{display:grid;gap:8px;margin-top:10px;padding-top:10px;border-top:1px dashed var(--line)}
 	.vt-reply{font-size:12.5px;line-height:var(--lh-body);color:#2C2B33}
@@ -635,6 +693,11 @@ export const EXTRA_CSS = `
 	#vt-manual:focus{outline:none;border-bottom-color:var(--accent)}
 	#vt-manual.bad{border-bottom-color:var(--accent-strong);color:var(--accent-ink)}
 	#vt-hint{flex:1 1 120px;min-width:0;font-size:11.5px;line-height:1.4;color:var(--muted);text-align:right;text-wrap:pretty}
+	/* The image waiting to go up with the note. 12px row, 6px margin: the thumbnail's corner is 6px. */
+	.vt-ref{display:flex;align-items:center;gap:10px;margin:0 0 8px;padding:6px 12px 6px 6px;border-radius:12px;background:rgba(23,22,27,.06)}
+	.vt-ref[hidden]{display:none}
+	.vt-ref canvas{display:block;flex-shrink:0;width:auto;height:40px;border-radius:6px;background:#fff;outline:1px solid rgba(23,22,27,.12);outline-offset:-1px}
+	.vt-ref span{flex:1;min-width:0;font-size:12px;font-weight:600;color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 	.vt-box{align-items:center;padding:6px 6px 6px 12px}
 	.vt-box.dictating{padding-left:6px}
 	#vt-dict{display:contents}
@@ -644,25 +707,41 @@ export const EXTRA_CSS = `
 	.vt-box.dictating #vt-mic{display:none}
 	#vt-mic{width:34px;height:34px;border-radius:11px}
 	#vt-compose.private .vt-box:focus-within{box-shadow:0 0 0 2px var(--private)}
-	#vt-send{position:relative;width:34px;height:34px;flex-shrink:0;border:none;border-radius:11px;background:var(--accent-strong);color:#fff;
+	#vt-send,#vt-spot-send{position:relative;width:34px;height:34px;flex-shrink:0;border:none;border-radius:11px;background:var(--accent-strong);color:#fff;
 		cursor:pointer;display:flex;align-items:center;justify-content:center;
 		transition:background-color .24s var(--ease-out),opacity .24s var(--ease-out),scale .24s var(--ease-out)}
-	#vt-send::after{content:'';position:absolute;inset:-3px}
-	#vt-send:hover:not(:disabled){background:var(--accent-ink);transition-duration:.16s}
-	#vt-send:active:not(:disabled){scale:.96;transition-duration:.08s}
-	#vt-send:disabled{opacity:.35;cursor:default}
-	#vt-compose.private #vt-send{background:var(--private)}
-	#vt-compose.private #vt-send:hover:not(:disabled){background:var(--private-strong)}
-	#vt-send svg{width:16px;height:16px;pointer-events:none}
-	@supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){.vt-card{background:rgba(255,255,255,.98)}}
-	@supports (corner-shape:squircle){.vt-card{border-radius:44px;corner-shape:squircle}
+	#vt-send::after,#vt-spot-send::after{content:'';position:absolute;inset:-3px}
+	#vt-send:hover:not(:disabled),#vt-spot-send:hover:not(:disabled){background:var(--accent-ink);transition-duration:.16s}
+	#vt-send:active:not(:disabled),#vt-spot-send:active:not(:disabled){scale:.96;transition-duration:.08s}
+	#vt-send:disabled,#vt-spot-send:disabled{opacity:.35;cursor:default}
+	#vt-spot-send:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+	#vt-compose.private #vt-send,.vt-card[data-vis="private"] #vt-spot-send{background:var(--private)}
+	#vt-compose.private #vt-send:hover:not(:disabled),.vt-card[data-vis="private"] #vt-spot-send:hover:not(:disabled){background:var(--private-strong)}
+	#vt-send svg,#vt-spot-send svg{width:16px;height:16px;pointer-events:none}
+	@supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){.vt-side{background:rgba(255,255,255,.98)}}
+	@supports (corner-shape:squircle){.vt-card{--vt-r:44px;corner-shape:squircle}
+		.vt-main,.vt-side,.vt-frame,.vt-frame>video,.vt-frame>iframe{corner-shape:squircle}
 		.vt-note{border-radius:24px;corner-shape:squircle}.vt-box{border-radius:22px;corner-shape:squircle}}
+	/* The notes column is its own container: its top row gives up the video's
+	   name first, then the tools' words. */
+	.vt-side{container:vtside / inline-size}
+	@container vtside (max-width:539px){#vt-name{position:absolute;width:1px;height:1px;margin:0;overflow:hidden;clip-path:inset(50%)}}
+	@container vtside (max-width:379px){.vt-tools button span{display:none}.vt-tools button{padding:0 10px}}
+	/* Stacked: the top row, the player, the notes, the composer, one under the
+	   other. The notes column is no box of its own here, so each of its rows
+	   paints the light surface; the player still has none under it. */
 	@media (max-width:760px){
 		#theater{padding:8px}
-		.vt-bar{gap:8px;padding:0 10px 0 14px}
-		#vt-name,#vt-count,.vt-tools button span{display:none}
+		.vt-card{--vt-fr:10px;width:100%}
+		.vt-body{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,46%) minmax(0,1fr) auto}
+		.vt-side{display:contents}
+		.vt-head{order:-1;gap:8px;padding:0 10px 0 14px}
+		.vt-head,#vt-feed,#vt-compose{background:#fff}
+		.vt-main{border-radius:0}
+		.vt-split{display:none}
+		#vt-name{margin:0}
+		#vt-count,.vt-tools button span{display:none}
 		.vt-tools button{padding:0 10px}
-		.vt-body{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,46%) minmax(0,1fr)}
 		${VT_NARROW}
 		#vt-hint{display:none}}
 	@media (max-width:420px){#vt-len{display:none}}

@@ -111,8 +111,9 @@
 	};
 
 	let comments = [];
-	// Screenshots, by "<comment id>" or "<comment id>.after": the picture, and
-	// an address for it that works inside this tab only.
+	// Screenshots, by "<comment id>", "<comment id>.after" or "<comment id>.ref"
+	// (an image attached as a reference): the picture, and an address for it
+	// that works inside this tab only.
 	const shots = new Map();
 	const shotUrls = new Map();
 	const dropShot = (key) => {
@@ -479,14 +480,16 @@
 		}
 		if (rest === '/family') return json({ rooms: [] });
 
-		const shot = rest.match(/^\/shots\/([\w-]+)(\.after)?\.png$/);
+		const shot = rest.match(/^\/shots\/([\w-]+)(\.after|\.ref)?\.png$/);
 		if (shot) {
 			const key = shot[1] + (shot[2] ?? '');
 			const c = find(shot[1]);
 			if (!c) return json({ error: 'not found' }, 404);
 			if (method === 'POST') {
 				keepShot(key, init.body instanceof Blob ? init.body : new Blob([init.body ?? ''], { type: 'image/png' }));
-				if (shot[2]) c.afterShot = true; else c.hasShot = true;
+				if (shot[2] === '.after') c.afterShot = true;
+				else if (shot[2] === '.ref') c.refShot = true;
+				else c.hasShot = true;
 				changed(false);
 				return json({ ok: true });
 			}
@@ -510,7 +513,7 @@
 			}
 			if (act === 'resolve') c.resolved = !!body.resolved;
 			if (act === 'edit') { c.text = String(body.text ?? c.text); c.editedAt = Date.now(); }
-			if (act === 'delete') { comments = comments.filter((x) => x !== c); dropShot(c.id); dropShot(c.id + '.after'); }
+			if (act === 'delete') { comments = comments.filter((x) => x !== c); dropShot(c.id); dropShot(c.id + '.after'); dropShot(c.id + '.ref'); }
 			changed(false);
 			return json({ ok: true });
 		}
@@ -580,7 +583,7 @@
 	// each one is pointed at the picture kept in this tab as soon as the widget
 	// writes it. The page's own policy (the <meta> its head script adds)
 	// refuses any image or request that would still go to /api.
-	const SHOT = new RegExp('/api/rooms/[^/]+/shots/([A-Za-z0-9_-]+(?:[.]after)?)[.]png');
+	const SHOT = new RegExp('/api/rooms/[^/]+/shots/([A-Za-z0-9_-]+(?:[.](?:after|ref))?)[.]png');
 	const watched = new WeakSet();
 	const point = (img) => {
 		const hit = SHOT.exec(img.getAttribute('src') ?? '');

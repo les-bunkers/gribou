@@ -5,7 +5,7 @@
 // stretch. Its marks are fractions of the frame, so they land right at any
 // player size. Click the frame to point at something, drag to draw on it, as
 // many marks as the note needs; the note goes where the playhead stands.
-import type { Comment, Me, MediaRef, Pt, Shape, Visibility } from './types';
+import type { Comment, Me, MediaRef, Pt, Shape, ShotKind, Visibility } from './types';
 import { clock, clockMs, esc, frameOf, keyTarget, stampOf, stampWords, strokesOf } from './types';
 import { arrowStrokes, inkD, pinFor, rectStroke } from './shapes';
 import { createPlayer, probeAspect, streamThumb, type PageVideo, type Player } from './media';
@@ -27,7 +27,9 @@ export interface TheaterCtx {
 	setVisibility(v: Visibility): void;
 	canResolve(c: Comment): boolean;
 	pageHref(): string;
-	uploadShot(id: string, room: string, canvas: HTMLCanvasElement): Promise<void>;
+	uploadShot(id: string, room: string, canvas: HTMLCanvasElement, kind?: ShotKind): Promise<void>;
+	/** one of a comment's pictures as markup: an image, or in the extension a canvas filled in after */
+	shotEl(c: Comment, label: string, attrs?: string, kind?: ShotKind): string;
 	transcribe(clip: Blob): Promise<string | null>;
 	/** opened or closed: the widget repaints around it */
 	onToggle(): void;
@@ -58,6 +60,13 @@ const MARK_ICON: Partial<Record<Shape, string>> = { point: ICON.point, arrow: IC
 const RATES = [1, 1.5, 2, 0.5];
 // What the server keeps of one comment.
 const MAX_MARKS = 16, MAX_STROKES = 64;
+// The notes column: its usual width, the least it and the player keep, and
+// where the width a reviewer dragged it to is remembered.
+const SIDE_DEFAULT = 400, SIDE_MIN = 300, MAIN_MIN = 420, SIDE_KEY = 'annotate_theater_side';
+// The scrim around the card and the margin around the frame, in the side-by-side layout.
+const GUTTER = 16, STAGE_PAD = 16;
+// The longest side of a pasted reference image as it is kept.
+const REF_MAX = 2400;
 // "The marks on the frame must be drawn again": no real list of notes reads so.
 // (An empty key is a real one: the moment no note is on.)
 const STALE = '?';
@@ -141,7 +150,13 @@ export function createTheater(ctx: TheaterCtx): Theater {
 		unpinBtn = $<HTMLButtonElement>('#vt-unpin'), marksEl = $('#vt-marks'), hintEl = $('#vt-hint'),
 		playBtn = $<HTMLButtonElement>('#vt-play'), rateBtn = $<HTMLButtonElement>('#vt-rate'),
 		muteBtn = $<HTMLButtonElement>('#vt-mute'), prevBtn = $<HTMLButtonElement>('#vt-prev'), nextBtn = $<HTMLButtonElement>('#vt-next'),
-		inBtn = $<HTMLButtonElement>('#vt-in'), outBtn = $<HTMLButtonElement>('#vt-out');
+		inBtn = $<HTMLButtonElement>('#vt-in'), outBtn = $<HTMLButtonElement>('#vt-out'),
+		transport = $('#vt-transport'), split = $('#vt-split'), nameEl = $('#vt-name'),
+		spotBox = $('#vt-spot'), spotInput = $<HTMLTextAreaElement>('#vt-spot-input'), spotSend = $<HTMLButtonElement>('#vt-spot-send'),
+		refRow = $('#vt-ref'), refThumb = $<HTMLCanvasElement>('#vt-ref-thumb');
+	// The stacked layout (the stylesheet's own breakpoint), and a pointer fine
+	// enough to write on the frame.
+	const narrow = matchMedia('(max-width:760px)'), fine = matchMedia('(pointer: fine)');
 
 	let ref: MediaRef | null = null;
 	let player: Player | null = null;
@@ -176,8 +191,29 @@ export function createTheater(ctx: TheaterCtx): Theater {
 	let nowKey = STALE, dotsKey = '', spansKey = '', feedKey = '', chipsKey = '', shownPaused: boolean | null = null, shownMuted: boolean | null = null;
 	let shownClock = '', shownLen = '', shownFrame = '', shownSec = '', shownStamp = '';
 	// A note being written when the theater closed comes back with its video.
-	let parked: { id: string; text: string; draft: Draft } | null = null;
+	let parked: { id: string; text: string; draft: Draft; pic: HTMLCanvasElement | null } | null = null;
 	let lastFocus: Element | null = null;
+	// Whether the note held words at the last look, and the in point that playing
+	// on gave it by itself: taking the words back takes that one back too.
+	let typed = false, autoIn = false;
+	// A focus the theater moved to the note, not the reviewer's own click: it
+	// does not stop the video.
+	let quiet = false;
+	// The splitter being dragged: how far the pointer sits from the seam.
+	let grab: number | null = null;
+	let relaid = 0;
+	// The image pasted into the note being written, and the notes whose image
+	// the reviewer opened to full width.
+	let refPic: HTMLCanvasElement | null = null;
+	const bigRefs = new Set<string>();
+	// The notes column as the reviewer left it (null: the usual width), and what
+	// the last layout came to.
+	let sideSaved: number | null = null;
+	try {
+		const n = Number(localStorage.getItem(SIDE_KEY));
+		if (Number.isFinite(n) && n >= SIDE_MIN) sideSaved = n;
+	} catch { /* storage blocked: the usual width */ }
+	let geo = { availW: 0, fitW: 0, main: 0, side: 0, sideMax: 0 };
 	// Undo and redo of the note being written: a mark or pen stroke put on the
 	// frame or taken off, an in or out point set or cleared, a burst of typing.
 	const noteNow = (): NoteState => ({ draft: copy(draft), text: input.value });
@@ -187,10 +223,12 @@ export function createTheater(ctx: TheaterCtx): Theater {
 		transcribe: ctx.transcribe,
 		onText: (text) => {
 			input.value = (input.value.trim() ? input.value.replace(/\s*$/, ' ') : '') + text;
+			words();
 			past.push(noteNow());
 			autosize();
 			syncComposer();
-			input.focus();
+			paintSpans();
+			focusNote();
 		},
 		onChange: () => box.classList.toggle('dictating', !dict.el.hidden),
 	});
@@ -288,9 +326,55 @@ export function createTheater(ctx: TheaterCtx): Theater {
 	function toggle(): void {
 		if (!player || failed()) return;
 		if (!player.paused()) { player.pause(); return; }
+		// Playing on with words in the note: they are about the frame they were
+		// written on. It becomes the note's in point, so an out point set further
+		// on makes the note cover the stretch.
+		if (input.value.trim() && startOf(draft) == null && draft.tout == null && !posting) {
+			draft.tin = frameNow();
+			autoIn = true;
+			commit();
+		}
 		const d = player.duration();
 		if (d && now() >= d - 0.05) player.seek(0);
 		player.play();
+	}
+
+	// The note's text box: the one on the frame while it shows, else the
+	// composer's. `quiet` holds while the focus goes there, so a video that plays
+	// keeps playing.
+	function focusNote(): void {
+		const el = spotBox.hidden ? input : spotInput;
+		if (ctx.root.activeElement === el) return;
+		quiet = true;
+		el.focus({ preventScroll: true });
+		quiet = false;
+		try { el.setSelectionRange(el.value.length, el.value.length); } catch { /* no caret to place */ }
+	}
+
+	// Alt+P, from anywhere, a text box included: play or pause. A pause lands on
+	// a whole frame and hands the keys to the note, so the next thing typed is
+	// the comment; a reply or an edit being typed keeps them.
+	function playPause(target: HTMLElement | undefined): void {
+		if (!player || failed()) return;
+		if (player.paused()) { toggle(); return; }
+		freeze();
+		if (!isField(target) || target === input || target === spotInput) focusNote();
+	}
+
+	// The note's words changed. The first ones stop a video that plays, unless
+	// the note already has its start: they are about the frame on screen. The
+	// last one going takes with it the in point that playing on had set.
+	function words(): void {
+		const has = input.value.trim().length > 0;
+		if (has === typed) return;
+		typed = has;
+		if (!player || failed()) return;
+		if (has) {
+			if (!player.paused() && startOf(draft) == null && draft.tout == null) freeze();
+		} else if (autoIn && draft.tout == null) {
+			draft.tin = null;
+			autoIn = false;
+		}
 	}
 
 	// ---------- notes ----------
@@ -371,6 +455,12 @@ export function createTheater(ctx: TheaterCtx): Theater {
 				<div class="vt-edit-acts"><button type="button" class="btn small primary" data-act="save-edit">Save</button><button type="button" class="vt-link" data-act="cancel-edit">Cancel</button>${
 					editError ? `<span class="vt-edit-err" role="alert">${esc(editError)}</span>` : ''}</div>`
 			: `<p class="vt-note-text">${esc(c.text)}</p>`;
+		// The image pasted into the note: small, and full width once clicked.
+		const big = bigRefs.has(c.id);
+		const refImg = c.refShot
+			? `<button type="button" class="vt-refimg${big ? ' big' : ''}" data-act="ref" aria-expanded="${big}" title="${big ? 'Show smaller' : 'Show larger'}">${
+				ctx.shotEl(c, `Reference image for note ${c.num}`, 'loading="lazy"', 'ref')}</button>`
+			: '';
 		const s = stampOf(m);
 		return `<article class="${cls}" data-id="${esc(c.id)}">
 			<div class="vt-when"><button type="button" class="vt-chip${s.to ? ' range' : ''}" title="Go to ${stampWords(m)}">${
@@ -379,7 +469,7 @@ export function createTheater(ctx: TheaterCtx): Theater {
 				<div class="vt-note-head"><b>${esc(c.author.name)}</b><span>${ctx.ago(c.createdAt)}${c.editedAt ? ' · edited' : ''}</span>${
 					priv ? `<span class="vis-tag" title="Only you and your AI see this">${ICON.lock}Private</span>` : ''}${
 					c.resolved ? `<span class="t-num res">${ICON.check}resolved</span>` : `<span class="t-num">#${c.num}</span>`}</div>
-				${body}${more}${replies}${acts}
+				${body}${refImg}${more}${replies}${acts}
 			</div>
 		</article>`;
 	}
@@ -393,7 +483,7 @@ export function createTheater(ctx: TheaterCtx): Theater {
 		const me = ctx.me();
 		const key = [selected, armed, editing, editError, me?.email, me?.role, ...list.map((c) => {
 			const m = c.media as MediaRef;
-			return [c.id, c.resolved, c.visibility, c.text, c.editedAt, m.t, m.end, m.fps, c.replies.map((r) => r.id + (r.editedAt ?? '')).join('.')].join(':');
+			return [c.id, c.resolved, c.visibility, c.text, c.editedAt, m.t, m.end, m.fps, !!c.refShot, c.replies.map((r) => r.id + (r.editedAt ?? '')).join('.')].join(':');
 		})].join('|');
 		if (key === feedKey) return;
 		feedKey = key;
@@ -597,10 +687,44 @@ export function createTheater(ctx: TheaterCtx): Theater {
 		pinsEl.innerHTML = pins;
 		inkEl.classList.toggle('picking', hot >= 0);
 		pinsEl.classList.toggle('picking', hot >= 0);
+		if (!live) placeSpot();
+	}
+
+	// The note written on the frame: a text box beside the newest mark, holding
+	// the same words as the composer's. It shows while the note's marks do, for a
+	// pointer that can aim at it, and steps aside at the frame's edges.
+	function placeSpot(): void {
+		const m = draft.marks[draft.marks.length - 1];
+		const at = m && draftShown() && fine.matches && !narrow.matches ? pinFor(m.shape, m.strokes) ?? spot(m) : null;
+		if (!at || !W || !H) {
+			if (spotBox.hidden) return;
+			// The words stay in the composer: so does the typing.
+			const had = ctx.root.activeElement === spotInput;
+			spotBox.hidden = true;
+			hintEl.textContent = hint();
+			if (had) focusNote();
+			return;
+		}
+		if (spotBox.hidden) {
+			spotBox.hidden = false;
+			hintEl.textContent = hint();
+		}
+		if (spotInput.value !== input.value) putText(spotInput, input.value);
+		spotInput.style.height = 'auto';
+		spotInput.style.height = Math.min(spotInput.scrollHeight, 120) + 'px';
+		const w = spotBox.offsetWidth, h = spotBox.offsetHeight, gap = 14, edge = 8;
+		const px = at[0] * W, py = at[1] * H;
+		let x = px + gap, y = py + gap;
+		if (x + w > W - edge) x = px - gap - w;
+		if (y + h > H - edge) y = py - gap - h;
+		x = Math.max(edge, Math.min(x, W - w - edge));
+		y = Math.max(edge, Math.min(y, H - h - edge));
+		spotBox.style.left = Math.round(x) + 'px';
+		spotBox.style.top = Math.round(y) + 'px';
 	}
 
 	function fit(): void {
-		const pad = stage.clientWidth < 520 ? 10 : 26;
+		const pad = stage.clientWidth < 520 ? 10 : STAGE_PAD;
 		const sw = stage.clientWidth - pad * 2, sh = stage.clientHeight - pad * 2;
 		if (sw <= 0 || sh <= 0) return;
 		const w = Math.min(sw, sh * aspect);
@@ -610,6 +734,102 @@ export function createTheater(ctx: TheaterCtx): Theater {
 		frame.style.height = H + 'px';
 		paintMarks();
 	}
+
+	// ---------- layout ----------
+	// The card is as wide as the video needs. The player takes the width its
+	// frame fills at the card's height, the notes column the width the reviewer
+	// gave it, and the two sit centred: on a screen much wider than the video the
+	// scrim shows at both sides, where black bars beside the picture would be.
+	// A player too narrow for one row of controls has a taller transport, so the
+	// sum is done again with the height that came out.
+	function layout(): void {
+		if (!ref) return;
+		if (narrow.matches) {
+			if (geo.side) {
+				card.style.removeProperty('--vt-card');
+				card.style.removeProperty('--vt-side');
+				geo = { availW: 0, fitW: 0, main: 0, side: 0, sideMax: 0 };
+			}
+			fit();
+			return;
+		}
+		const availW = root.clientWidth - GUTTER * 2, availH = root.clientHeight - GUTTER * 2;
+		if (availW <= 0 || availH <= 0) return;
+		const sideMax = Math.max(SIDE_MIN, availW - MAIN_MIN);
+		const side = Math.round(Math.min(Math.max(sideSaved ?? SIDE_DEFAULT, SIDE_MIN), sideMax));
+		for (let pass = 0; pass < 2; pass++) {
+			const bar = transport.offsetHeight;
+			const fitW = Math.round((availH - bar - STAGE_PAD * 2) * aspect) + STAGE_PAD * 2;
+			let main = Math.max(Math.min(MAIN_MIN, availW - side), Math.min(fitW, availW - side));
+			// An odd margin would centre the card on a half pixel and blur every edge in it.
+			if ((availW - main - side) % 2) main -= 1;
+			if (main !== geo.main || side !== geo.side) {
+				card.style.setProperty('--vt-card', main + side + 'px');
+				card.style.setProperty('--vt-side', side + 'px');
+			}
+			geo = { availW, fitW, main, side, sideMax };
+			if (transport.offsetHeight === bar) break;
+		}
+		split.setAttribute('aria-valuemin', String(SIDE_MIN));
+		split.setAttribute('aria-valuemax', String(sideMax));
+		split.setAttribute('aria-valuenow', String(side));
+		split.setAttribute('aria-valuetext', `Notes ${side} pixels wide`);
+		fit();
+	}
+
+	// ---------- the line between the player and the notes ----------
+	function saveSide(): void {
+		try {
+			if (sideSaved == null) localStorage.removeItem(SIDE_KEY);
+			else localStorage.setItem(SIDE_KEY, String(sideSaved));
+		} catch { /* storage blocked: the width lasts while the page does */ }
+	}
+	// The seam goes under the pointer. While the card is narrower than the
+	// screen it stays centred, so each pixel the seam moves is two of the notes
+	// column; once the card fills the screen it is one.
+	function dragSide(clientX: number): void {
+		const { availW, sideMax } = geo;
+		if (!availW) return;
+		const fitW = Math.max(geo.fitW, MAIN_MIN);
+		const x = clientX - root.getBoundingClientRect().left - GUTTER;
+		const centred = availW + fitW - 2 * x;
+		const side = centred <= availW - fitW ? centred : availW - x;
+		sideSaved = Math.round(Math.min(Math.max(side, SIDE_MIN), sideMax));
+		layout();
+	}
+	split.addEventListener('pointerdown', (e) => {
+		if (e.button !== 0 || !geo.side) return;
+		e.preventDefault();
+		const r = split.getBoundingClientRect();
+		grab = e.clientX - (r.left + r.width / 2);
+		split.classList.add('dragging');
+		try { split.setPointerCapture(e.pointerId); } catch { /* keep going uncaptured */ }
+	});
+	split.addEventListener('pointermove', (e) => { if (grab != null) dragSide(e.clientX - grab); });
+	const dropSide = (): void => {
+		if (grab == null) return;
+		grab = null;
+		split.classList.remove('dragging');
+		saveSide();
+	};
+	split.addEventListener('pointerup', dropSide);
+	split.addEventListener('pointercancel', dropSide);
+	split.addEventListener('dblclick', () => { sideSaved = null; layout(); saveSide(); });
+	// Arrows move it a step, Home and End go to its ends, Enter back to the usual width.
+	split.addEventListener('keydown', (e) => {
+		if (e.ctrlKey || e.metaKey || e.altKey || !geo.side) return;
+		const k = e.key;
+		if (k === 'ArrowLeft' || k === 'ArrowRight') sideSaved = geo.side + (k === 'ArrowLeft' ? 24 : -24);
+		else if (k === 'Home') sideSaved = geo.sideMax;
+		else if (k === 'End') sideSaved = SIDE_MIN;
+		else if (k === 'Enter') sideSaved = null;
+		else return;
+		e.preventDefault();
+		e.stopPropagation();
+		if (sideSaved != null) sideSaved = Math.min(Math.max(sideSaved, SIDE_MIN), geo.sideMax);
+		layout();
+		saveSide();
+	});
 
 	// One frame of a file video, bare, for the note's card in the comment list.
 	// Same-origin files only: a cross-origin video taints the canvas and the note
@@ -772,12 +992,21 @@ export function createTheater(ctx: TheaterCtx): Theater {
 		const click = !drawn.length || (tool !== 'pen' && span < 10);
 		const here: Pt = [r4(l.start[0]), r4(l.start[1])];
 		const from = click && (l.straight || e.shiftKey) ? anchorFor(l.t) : null;
-		const done = from
-			? lineTo(from, here)
-			: placeMark(click ? { shape: 'point', strokes: [[here]] } : { shape: tool, strokes: toFrame(drawn) }, l.t);
-		if (done) { keepFrame(); commit(); } else { syncComposer(); paintMarks(); }
-		// Straight to typing with a keyboard; no surprise keyboard on touch screens.
-		if (matchMedia('(pointer: fine)').matches) input.focus({ preventScroll: true });
+		const mark: Mark = click ? { shape: 'point', strokes: [[here]] } : { shape: tool, strokes: toFrame(drawn) };
+		const put = (): void => {
+			const done = from ? lineTo(from, here) : placeMark(mark, l.t);
+			if (done) { keepFrame(); commit(); } else { syncComposer(); paintMarks(); }
+			// Straight to typing with a keyboard; no surprise keyboard on touch screens.
+			if (fine.matches) focusNote();
+		};
+		// A click on another spot while the note has its mark and its words: that
+		// note is done. It posts, and the click starts the next one, so each spot
+		// of a frame gets its own remark.
+		if (click && !from && draft.marks.length && input.value.trim() && !failed()) {
+			const mine = ref;
+			paintMarks();
+			void postNote(true).then((ok) => { if (ok && ref === mine) put(); });
+		} else put();
 	});
 	hit.addEventListener('pointercancel', () => { live = null; paintMarks(); });
 	hit.addEventListener('pointerleave', () => {
@@ -809,6 +1038,7 @@ export function createTheater(ctx: TheaterCtx): Theater {
 		if (!player || failed() || posting) return;
 		const t = freeze();
 		flash = '';
+		autoIn = false;
 		if (draft.tin != null && sameFrame(draft.tin, t)) draft.tin = null;
 		else {
 			draft.tin = t;
@@ -864,10 +1094,44 @@ export function createTheater(ctx: TheaterCtx): Theater {
 		}).join('');
 	}
 
+	// The image pasted into the note, small beside its name; nothing without one.
+	function paintRef(): void {
+		refRow.hidden = !refPic;
+		if (!refPic) { refThumb.width = refThumb.height = 0; return; }
+		// 40px tall and 28 to 96 wide, at twice that for a sharp screen: a long
+		// strip shows its middle.
+		const h = 80, w = Math.round(Math.min(192, Math.max(56, (refPic.width / refPic.height) * h)));
+		refThumb.width = w;
+		refThumb.height = h;
+		refThumb.style.width = w / 2 + 'px';
+		const k = Math.max(w / refPic.width, h / refPic.height);
+		const sw = w / k, sh = h / k;
+		refThumb.getContext('2d')?.drawImage(refPic, (refPic.width - sw) / 2, (refPic.height - sh) / 2, sw, sh, 0, 0, w, h);
+	}
+
+	// An image from the clipboard becomes the note's reference: one per note, a
+	// second paste takes the place of the first.
+	async function takeRef(file: Blob): Promise<void> {
+		try {
+			const bmp = await createImageBitmap(file);
+			const k = Math.min(1, REF_MAX / Math.max(bmp.width, bmp.height));
+			const c = document.createElement('canvas');
+			c.width = Math.max(1, Math.round(bmp.width * k));
+			c.height = Math.max(1, Math.round(bmp.height * k));
+			c.getContext('2d')?.drawImage(bmp, 0, 0, c.width, c.height);
+			bmp.close();
+			refPic = c;
+			flash = '';
+		} catch { flash = 'That image could not be read. Copy it again, then paste.'; }
+		paintRef();
+		syncComposer();
+	}
+
 	function hint(): string {
 		if (flash) return flash;
 		if (failed()) return 'Type the time, then your note.';
 		if (!draft.marks.length) return 'Click the frame to point, drag to draw.';
+		if (input.value.trim() && !spotBox.hidden) return 'Enter posts. A click on another spot posts too, and starts the next note.';
 		if (!anchorFor(draft.at ?? -1)) return '';
 		return tool === 'pen' ? 'Shift+click: a straight line from your last point.'
 			: tool === 'arrow' ? 'Shift+click: an arrow from your point.' : 'Shift+click: a box from your point.';
@@ -878,6 +1142,9 @@ export function createTheater(ctx: TheaterCtx): Theater {
 		const priv = ctx.visibility() === 'private';
 		compose.classList.toggle('private', priv);
 		input.placeholder = priv ? 'Instructions for your AI at this moment.' : 'What should change at this moment?';
+		spotInput.placeholder = priv ? 'Instructions for your AI about this spot.' : 'What should change here?';
+		// The box on the frame holds the composer's words.
+		if (spotInput.value !== input.value) putText(spotInput, input.value);
 		stampText.hidden = off;
 		manual.hidden = !off;
 		const held = !off && (startOf(draft) ?? draft.tout) != null;
@@ -890,7 +1157,7 @@ export function createTheater(ctx: TheaterCtx): Theater {
 		syncStamp();
 		paintChips();
 		hintEl.textContent = hint();
-		send.disabled = posting || !input.value.trim();
+		send.disabled = spotSend.disabled = posting || !input.value.trim();
 	}
 
 	function syncVisibility(): void {
@@ -902,14 +1169,17 @@ export function createTheater(ctx: TheaterCtx): Theater {
 		paintSpans();
 	}
 
-	async function postNote(): Promise<void> {
+	// Posts the note being written; true once it is in. `chain`: another note of
+	// the same frame follows, so the posted one is not singled out and every pin
+	// of the frame stays in view.
+	async function postNote(chain = false): Promise<boolean> {
 		const text = input.value.trim();
-		if (!text || !ref || !player || posting) return;
+		if (!text || !ref || !player || posting) return false;
 		const r = stampRange();
 		if (!Number.isFinite(r.t)) {
 			manual.classList.add('bad');
 			manual.focus();
-			return;
+			return false;
 		}
 		const t = ms(Math.max(0, r.t));
 		const end = r.end !== undefined && ms(r.end) > t ? ms(r.end) : undefined;
@@ -921,6 +1191,7 @@ export function createTheater(ctx: TheaterCtx): Theater {
 		const want = marks.length && draft.at != null ? draft.at : t;
 		const base = shot && Math.abs(shot.at - want) < 1e-3 ? shot.canvas : grabFrame(want);
 		const picture = base && bake(base, marks, visibility === 'private');
+		const pasted = refPic;
 		const d = player.duration() || ref.duration;
 		const strokes = marks.flatMap((m) => m.strokes);
 		const first = marks[0] as Mark | undefined;
@@ -950,17 +1221,19 @@ export function createTheater(ctx: TheaterCtx): Theater {
 		if (!res?.ok) {
 			flash = 'Could not post. Try again.';
 			syncComposer();
-			return;
+			return false;
 		}
 		const { id, room = ctx.room() } = await res.json() as { id: string; room?: string };
 		input.value = '';
+		typed = autoIn = false;
 		autosize();
 		draft = empty();
 		shot = null;
 		parked = null;
+		if (refPic === pasted) { refPic = null; paintRef(); }
 		// A posted note is not undone from here.
 		past.reset(noteNow());
-		selected = id;
+		selected = chain ? null : id;
 		await ctx.refresh();
 		nowKey = STALE;
 		syncComposer();
@@ -968,18 +1241,55 @@ export function createTheater(ctx: TheaterCtx): Theater {
 		paintSpans();
 		feed.querySelector(`[data-id="${id}"]`)?.scrollIntoView({ block: 'nearest' });
 		if (picture) void ctx.uploadShot(id, room, picture);
+		if (pasted) void ctx.uploadShot(id, room, pasted, 'ref');
+		return true;
 	}
 
+	// The composer's box and the one on the frame are two views of one text:
+	// what is typed in either shows in both.
+	function typedIn(from: HTMLTextAreaElement): void {
+		if (from === spotInput) input.value = spotInput.value;
+		flash = '';
+		words();
+		past.push(noteNow(), 'text');
+		autosize();
+		syncComposer();
+		placeSpot();
+		paintSpans();
+	}
 	compose.addEventListener('submit', (e) => { e.preventDefault(); void postNote(); });
-	input.addEventListener('input', () => { flash = ''; past.push(noteNow(), 'text'); autosize(); syncComposer(); });
-	input.addEventListener('focus', () => { if (player && !failed() && !player.paused()) freeze(); });
-	input.addEventListener('keydown', (e) => {
-		if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); void postNote(); }
+	spotSend.addEventListener('click', () => { void postNote(); });
+	for (const el of [input, spotInput]) {
+		el.addEventListener('input', () => typedIn(el));
+		// A click into the note stops the video; a focus the keys sent there does not.
+		el.addEventListener('focus', () => { if (!quiet && player && !failed() && !player.paused()) freeze(); });
+		el.addEventListener('keydown', (e) => {
+			if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); void postNote(); }
+		});
+	}
+	// Ctrl+V with an image on the clipboard, in the note or with no text box in
+	// use: the image goes with the note. Text pastes as text, also when the
+	// clipboard carries a picture of it (a spreadsheet's cells, a word processor's lines).
+	card.addEventListener('paste', (e) => {
+		const target = e.target as HTMLElement;
+		if (!ref || (isField(target) && target !== input && target !== spotInput)) return;
+		const data = e.clipboardData;
+		if (!data || data.getData('text/plain').trim()) return;
+		const file = [...data.items].find((i) => i.kind === 'file' && i.type.startsWith('image/'))?.getAsFile();
+		if (!file) return;
+		e.preventDefault();
+		e.stopPropagation();
+		void takeRef(file);
+	});
+	$('#vt-ref-x').addEventListener('click', () => {
+		refPic = null;
+		paintRef();
+		focusNote();
 	});
 	for (const b of compose.querySelectorAll<HTMLButtonElement>('.vis button')) {
 		b.addEventListener('click', () => {
 			ctx.setVisibility(b.dataset.vis === 'private' ? 'private' : 'public');
-			input.focus({ preventScroll: true });
+			focusNote();
 		});
 	}
 	$('#vt-mic').addEventListener('click', () => {
@@ -995,7 +1305,7 @@ export function createTheater(ctx: TheaterCtx): Theater {
 		if (!draft.marks.length) draft.at = null;
 		flash = '';
 		commit();
-		input.focus({ preventScroll: true });
+		focusNote();
 	});
 	function setHot(i: number): void {
 		if (i === hot) return;
@@ -1019,6 +1329,7 @@ export function createTheater(ctx: TheaterCtx): Theater {
 	});
 	unpinBtn.addEventListener('click', () => {
 		draft.tin = draft.tout = null;
+		autoIn = false;
 		flash = '';
 		commit();
 		card.focus({ preventScroll: true });
@@ -1038,6 +1349,19 @@ export function createTheater(ctx: TheaterCtx): Theater {
 		const act = target.closest<HTMLElement>('[data-act]')?.dataset.act;
 		if (act === 'resolve' || act === 'reopen') {
 			void call(`/comments/${c.id}/resolve`, { resolved: act === 'resolve' });
+			return;
+		}
+		// The pasted image: small, or the column's full width. No repaint, so an
+		// image already loaded stays on screen.
+		if (act === 'ref') {
+			const btn = target.closest<HTMLElement>('.vt-refimg');
+			if (!btn) return;
+			const big = !bigRefs.has(c.id);
+			if (big) bigRefs.add(c.id);
+			else bigRefs.delete(c.id);
+			btn.classList.toggle('big', big);
+			btn.setAttribute('aria-expanded', String(big));
+			btn.title = big ? 'Show smaller' : 'Show larger';
 			return;
 		}
 		if (act === 'edit') { startEdit(c); return; }
@@ -1170,7 +1494,7 @@ export function createTheater(ctx: TheaterCtx): Theater {
 	// A mouse press on the chrome hands the keys back to the player: Space after
 	// choosing a tool plays the video instead of pressing the tool again.
 	card.addEventListener('click', (e) => {
-		if (e.detail > 0 && (e.target as HTMLElement).closest('.vt-bar button,.vt-transport button')) card.focus({ preventScroll: true });
+		if (e.detail > 0 && (e.target as HTMLElement).closest('.vt-head button,.vt-transport button')) card.focus({ preventScroll: true });
 	});
 	// The page behind stays put while the wheel is over the player.
 	root.addEventListener('wheel', (e) => {
@@ -1186,6 +1510,8 @@ export function createTheater(ctx: TheaterCtx): Theater {
 		if (!s) return;
 		draft = copy(s.draft);
 		putText(input, s.text);
+		typed = s.text.trim().length > 0;
+		autoIn = false;
 		flash = '';
 		// Marks show on their own moment only: the player goes back to it.
 		if (draft.marks.length && draft.at != null && player && !failed() && !draftShown()) { player.pause(); seekFrame(draft.at); }
@@ -1202,7 +1528,7 @@ export function createTheater(ctx: TheaterCtx): Theater {
 		const target = keyTarget(e, ctx.root);
 		// The time field, a reply and a note being rewritten keep the browser's
 		// own undo; the page hears nothing of it.
-		if (typesText(target) && target !== input) {
+		if (typesText(target) && target !== input && target !== spotInput) {
 			if (target && ctx.root.contains(target)) e.stopPropagation();
 			return;
 		}
@@ -1211,17 +1537,43 @@ export function createTheater(ctx: TheaterCtx): Theater {
 		if (!live && !posting) travel(dir);
 	}, true);
 
-	// Player keys while the theater is open and no text field has the focus.
-	// Capture phase: the page's own shortcuts stay quiet behind the theater.
+	// Player keys while the theater is open. Capture phase: the page's own
+	// shortcuts stay quiet behind the theater.
+	// With Alt they work from anywhere, a text box included: Alt+P plays or
+	// pauses, Alt+I and Alt+O set the in and out points, Alt+Left and Alt+Right
+	// step a frame (and no longer take the browser a page back). Read by `code`:
+	// on a Mac, Option makes another letter of the key. AltGr types its own
+	// characters and is left alone, and on a Mac so is Option+arrow in a text
+	// box, which moves the caret a word.
+	// Without Alt they are the player's while no text box has the focus: the
+	// arrows step a frame, with Shift five seconds. In the note's own box, while
+	// it is empty, Left and Right step a frame too: the caret has nowhere to go.
+	const mac = /Mac|iPhone|iPad/.test(navigator.platform);
 	addEventListener('keydown', (e) => {
-		if (!ref || !player || e.key === 'Escape' || e.ctrlKey || e.metaKey || e.altKey) return;
+		if (!ref || !player || e.key === 'Escape' || e.ctrlKey || e.metaKey || e.getModifierState?.('AltGraph')) return;
 		const target = keyTarget(e, ctx.root);
-		if (isField(target)) return;
+		const field = isField(target);
 		const k = e.key;
+		if (e.altKey) {
+			const c = e.code;
+			if (c === 'KeyP') playPause(target);
+			else if (c === 'KeyI') setIn();
+			else if (c === 'KeyO') setOut();
+			else if ((c === 'ArrowLeft' || c === 'ArrowRight') && !(mac && field)) stepFrame(c === 'ArrowLeft' ? -1 : 1);
+			else return;
+			e.preventDefault();
+			e.stopPropagation();
+			return;
+		}
+		// The splitter keeps its own arrows.
+		if (target === split) return;
+		const side = k === 'ArrowLeft' || k === 'ArrowRight';
+		if (field && !(side && !e.shiftKey && (target === input || target === spotInput) && !input.value)) return;
 		if (k === ' ' || k === 'k' || k === 'K') {
 			if (k === ' ' && target?.tagName === 'BUTTON') return;
 			toggle();
-		} else if (k === 'ArrowLeft' || k === 'ArrowRight') seekTo(now() + (k === 'ArrowLeft' ? -5 : 5));
+		} else if (side && e.shiftKey) seekTo(now() + (k === 'ArrowLeft' ? -5 : 5));
+		else if (side) stepFrame(k === 'ArrowLeft' ? -1 : 1);
 		else if (k === ',' || k === '.') stepFrame(k === ',' ? -1 : 1);
 		else if (k === 'ArrowUp' || k === 'ArrowDown') stepNote(k === 'ArrowUp' ? -1 : 1);
 		else if (k === 'i' || k === 'I') setIn();
@@ -1236,7 +1588,7 @@ export function createTheater(ctx: TheaterCtx): Theater {
 	function syncPlayer(): void {
 		if (!player) return;
 		const a = player.aspect();
-		if (a && Math.abs(a - aspect) > 0.005) { aspect = a; fit(); }
+		if (a && Math.abs(a - aspect) > 0.005) { aspect = a; layout(); }
 		const off = player.failed();
 		if (off !== root.classList.contains('failed')) {
 			root.classList.toggle('failed', off);
@@ -1244,7 +1596,7 @@ export function createTheater(ctx: TheaterCtx): Theater {
 				: ref?.kind === 'stream'
 					? 'This player cannot be driven from here. Play it with its own controls, then type the time of your note.'
 					: 'This video did not load here. Its notes stay readable, and a new one goes in by time.';
-			if (off) { draft = empty(); live = null; shot = null; manual.value = tidy(now()); past.reset(noteNow()); }
+			if (off) { draft = empty(); live = null; shot = null; autoIn = false; manual.value = tidy(now()); past.reset(noteNow()); }
 			syncComposer();
 			paintMarks();
 		}
@@ -1316,7 +1668,14 @@ export function createTheater(ctx: TheaterCtx): Theater {
 		knownFps = 0;
 		selected = armed = editing = null;
 		flash = editError = '';
-		input.value = '';
+		input.value = spotInput.value = '';
+		typed = autoIn = false;
+		spotBox.hidden = true;
+		refPic = null;
+		paintRef();
+		bigRefs.clear();
+		grab = null;
+		split.classList.remove('dragging');
 		tip.classList.remove('on');
 		inkEl.innerHTML = pinsEl.innerHTML = spansEl.innerHTML = marksEl.innerHTML = '';
 	}
@@ -1343,9 +1702,12 @@ export function createTheater(ctx: TheaterCtx): Theater {
 		player = createPlayer(ref, first, syncPlayer);
 		frame.prepend(player.el);
 		const mine = ref;
-		void probeAspect(ref).then((a) => { if (a && ref === mine && !player?.aspect()) { aspect = a; fit(); } });
+		void probeAspect(ref).then((a) => { if (a && ref === mine && !player?.aspect()) { aspect = a; layout(); } });
 		draft = back ? copy(back.draft) : empty();
 		input.value = back?.text ?? '';
+		typed = input.value.trim().length > 0;
+		refPic = back?.pic ?? null;
+		paintRef();
 		past.reset(noteNow());
 		manual.value = tidy(start);
 		manual.classList.remove('bad');
@@ -1353,7 +1715,9 @@ export function createTheater(ctx: TheaterCtx): Theater {
 		if (!name && ref.kind === 'file') {
 			try { name = decodeURIComponent(new URL(ref.src ?? ref.id).pathname.split('/').pop() ?? ''); } catch { /* an odd URL: no name */ }
 		}
-		$('#vt-name').textContent = name;
+		nameEl.textContent = name;
+		nameEl.title = name;
+		nameEl.hidden = !name;
 		root.classList.remove('failed');
 		notice.textContent = '';
 		root.classList.add('open');
@@ -1361,7 +1725,7 @@ export function createTheater(ctx: TheaterCtx): Theater {
 		renderFeed();
 		paintDots();
 		syncPlayer();
-		fit();
+		layout();
 		autosize();
 		raf = requestAnimationFrame(tick);
 		card.focus({ preventScroll: true });
@@ -1371,7 +1735,7 @@ export function createTheater(ctx: TheaterCtx): Theater {
 
 	function close(): void {
 		if (!ref) return;
-		parked = input.value.trim() || hasDraft() ? { id: ref.id, text: input.value, draft: copy(draft) } : null;
+		parked = input.value.trim() || hasDraft() || refPic ? { id: ref.id, text: input.value, draft: copy(draft), pic: refPic } : null;
 		teardown();
 		root.classList.remove('open');
 		ctx.onToggle();
@@ -1396,8 +1760,18 @@ export function createTheater(ctx: TheaterCtx): Theater {
 		nowKey = STALE;
 	}
 
-	if (typeof ResizeObserver === 'function') new ResizeObserver(() => { if (ref) fit(); }).observe(stage);
-	else addEventListener('resize', () => { if (ref) fit(); });
+	// The window, the stage or the transport changed size: lay out again, once a
+	// frame. (Laying out inside the observer's own delivery would resize what it
+	// watches, which the browser reports to the page as an error.)
+	const relay = (): void => {
+		if (relaid) return;
+		relaid = requestAnimationFrame(() => { relaid = 0; if (ref) layout(); });
+	};
+	if (typeof ResizeObserver === 'function') {
+		const seen = new ResizeObserver(relay);
+		for (const el of [root, stage, transport]) seen.observe(el);
+	} else addEventListener('resize', relay);
+	narrow.addEventListener?.('change', relay);
 
 	return { isOpen: () => !!ref, current: () => ref?.id ?? null, open, close, escape, render, syncVisibility };
 }

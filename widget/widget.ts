@@ -12,7 +12,7 @@
 // serves every site, and the page's own scripts never see the token.
 import { domToCanvas } from 'modern-screenshot';
 import type {
-	AnnotationAnchor, Author, Comment, CommentMark, ElementInfo, Me, MediaRef, Pt, Rect, Shape, TextAnchor, Visibility,
+	AnnotationAnchor, Author, Comment, CommentMark, ElementInfo, Me, MediaRef, Pt, Rect, Shape, ShotKind, TextAnchor, Visibility,
 } from './types';
 import { esc, stampWords, strokesOf } from './types';
 import { arrowStrokes, bounds, inkD, moveStrokes, pathD, pinFor, rectStroke, type Box } from './shapes';
@@ -1549,7 +1549,7 @@ const overlay = $('#overlay'), ink = $<SVGElement>('#ink'), pinsEl = $('#pins'),
 // and the visibility switch both reach into it.
 const theater = createTheater({
 	root: shadow, $, api, room: () => ROOM, me: () => me, comments: () => visibleComments(), refresh, ago,
-	visibility: () => visibility, setVisibility, canResolve, pageHref, uploadShot, transcribe,
+	visibility: () => visibility, setVisibility, canResolve, pageHref, uploadShot, shotEl, transcribe,
 	onToggle: () => renderAll(),
 });
 
@@ -2256,8 +2256,8 @@ function hideHovercard(): void {
 // session-replay tools), and a strict page CSP blocks blob: and data: images,
 // so the shot is fetched with the Authorization header and painted into a
 // <canvas>; hydrateShots fills each one in after a render.
-function shotEl(c: Comment, label: string, attrs = '', after = false): string {
-	const file = c.id + (after ? '.after' : '');
+function shotEl(c: Comment, label: string, attrs = '', kind: ShotKind = ''): string {
+	const file = c.id + (kind ? '.' + kind : '');
 	if (EXT) {
 		const a11y = label ? `role="img" aria-label="${esc(label)}"` : 'aria-hidden="true"';
 		return `<canvas data-shot="${ROOM}/${file}" ${a11y} width="0" height="0"></canvas>`;
@@ -2302,13 +2302,19 @@ function shotHTML(c: Comment): string {
 // A comment's picture in the sidebar: a video note shows its frame with the
 // time (a button that opens the video there), anything else its screenshot.
 function pictureHTML(c: Comment): string {
-	if (c.media) return videoShotHTML(c, c.hasShot && token ? shotEl(c, `Frame for note ${c.num}`, 'loading="lazy"') : '');
+	if (c.media) {
+		const frame = videoShotHTML(c, c.hasShot && token ? shotEl(c, `Frame for note ${c.num}`, 'loading="lazy"') : '');
+		// The image the reviewer pasted into the note, under the frame it is about.
+		return c.refShot && token
+			? `${frame}<div class="shot ref"><figure>${shotEl(c, `Reference image for note ${c.num}`, 'loading="lazy"', 'ref')}<figcaption>Reference</figcaption></figure></div>`
+			: frame;
+	}
 	const shot = shotHTML(c);
 	// A proposed change comes with the page as it was and the page with it on.
 	if (c.afterShot && token) {
 		return `<div class="shot pair">
 			<figure>${shot}<figcaption>Before</figcaption></figure>
-			<figure>${shotEl(c, `After, comment ${c.num}`, 'loading="lazy"', true)}<figcaption>After</figcaption></figure>
+			<figure>${shotEl(c, `After, comment ${c.num}`, 'loading="lazy"', 'after')}<figcaption>After</figcaption></figure>
 		</div>`;
 	}
 	return shot ? `<div class="shot">${shot}</div>` : '';
@@ -2875,7 +2881,7 @@ function renderFocus(): void {
 			: c.afterShot && token
 				? `<div class="fx-pair">
 					<figure>${c.hasShot ? shotEl(c, `Before, comment ${c.num}`, 'decoding="async"') : shotHTML(c)}<figcaption>Before</figcaption></figure>
-					<figure>${shotEl(c, `After, comment ${c.num}`, 'decoding="async"', true)}<figcaption>After</figcaption></figure>
+					<figure>${shotEl(c, `After, comment ${c.num}`, 'decoding="async"', 'after')}<figcaption>After</figcaption></figure>
 				</div>`
 			: c.hasShot && token
 				? shotEl(c, `Screenshot for comment ${c.num}`, 'decoding="async"')
@@ -3355,7 +3361,8 @@ function aiSetup(token: string, exp: number): string {
 			'"styles" [{prop, from, to}] and "textEdit" {from, to} are changes the reviewer tried live on that element and wants made in the source. ' +
 			'A comment with several marks, or with a move, lists them in "marks", each with its own shape, el, styles, textEdit or move. ' +
 			'"move" {dx, dy} is a distance in page pixels: make it as a layout change in the source, not as a translate. ' +
-			'When "afterShot" is true, GET /api/rooms/<room>/shots/<id>.after.png?token=<token> shows the page with the proposed changes applied.',
+			'When "afterShot" is true, GET /api/rooms/<room>/shots/<id>.after.png?token=<token> shows the page with the proposed changes applied. ' +
+			'When "refShot" is true, GET /api/rooms/<room>/shots/<id>.ref.png?token=<token> is an image the reviewer attached as a reference for what they want.',
 		'A comment with "media" {id, t, kind, src, title} is a note on a video at second t: points and pin are fractions (0..1) of the video frame, not page pixels. ' +
 			'kind "stream" is Cloudflare Stream (id = video uid; the frame at t: <src>/thumbnails/thumbnail.jpg?time=<t>s), kind "file" a video file at src.',
 		'',
@@ -4593,7 +4600,7 @@ async function postDraft(): Promise<void> {
 		void (async () => {
 			const frame = proposing ? { need: [...baked, ...afterStrokes] } : {};
 			await (shot ? uploadShot(id, room, bakeViewShot(shot, baked, highlightRects, priv)) : captureShot(id, room, baked, highlightRects, priv, frame));
-			if (after) await uploadShot(id, room, bakeViewShot(after, afterStrokes, undefined, priv), true);
+			if (after) await uploadShot(id, room, bakeViewShot(after, afterStrokes, undefined, priv), 'after');
 			else if (proposals.length) await captureShot(id, room, afterStrokes, undefined, priv, { need: [...baked, ...afterStrokes], proposals });
 		})();
 		return;
@@ -5040,14 +5047,14 @@ function bakeViewShot(shot: ViewShot, strokes: Pt[][], highlightRects?: Rect[], 
 
 // PNG upload under the server's 5 MB cap: a photo-heavy view can blow past it
 // at full size, so step the resolution down instead of dropping the shot.
-async function uploadShot(id: string, room: string, canvas: HTMLCanvasElement, after = false): Promise<void> {
+async function uploadShot(id: string, room: string, canvas: HTMLCanvasElement, kind: ShotKind = ''): Promise<void> {
 	try {
 		let src = canvas;
 		for (let attempt = 0; attempt < 4; attempt++) {
 			const blob = await new Promise<Blob | null>((r) => src.toBlob(r, 'image/png'));
 			if (!blob) return;
 			if (blob.size <= 4.5 * 1024 * 1024) {
-				await api(`/rooms/${room}/shots/${id}${after ? '.after' : ''}.png`, { method: 'POST', body: blob });
+				await api(`/rooms/${room}/shots/${id}${kind ? '.' + kind : ''}.png`, { method: 'POST', body: blob });
 				await refresh();
 				return;
 			}
@@ -5363,7 +5370,7 @@ async function captureShot(id: string, room: string, strokes: Pt[][], highlightR
 		if (!g) return;
 		g.drawImage(canvas, x0, y0, w, h, 0, 0, out.width, out.height);
 		bakeMark(g, (x, y) => [(x - rootX - x0) * scale, (y - rootY - y0) * scale], scale, strokes, highlightRects, priv);
-		await uploadShot(id, room, out, tagged.length > 0);
+		await uploadShot(id, room, out, tagged.length > 0 ? 'after' : '');
 	} catch (e) {
 		console.warn('[annotate] screenshot capture failed', e);
 	} finally {

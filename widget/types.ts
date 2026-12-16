@@ -80,7 +80,11 @@ export interface Comment {
 	marks?: CommentMark[];
 	/** a second screenshot exists: the view with the proposed changes on */
 	afterShot?: boolean;
+	/** a reference image exists: one the reviewer pasted into the note */
+	refShot?: boolean;
 }
+/** Which of a comment's pictures: the screenshot, the view with the changes on, or the pasted reference. */
+export type ShotKind = '' | 'after' | 'ref';
 export type Visibility = 'public' | 'private';
 // Page-pixel rectangle.
 export interface Rect { x: number; y: number; w: number; h: number }
