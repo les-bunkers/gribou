@@ -406,6 +406,8 @@ npm run site     # build gribou.dev (the explainer page at the root) into site/d
 
 `site/` holds gribou.dev, the project's home: a small Worker of its own (`site/worker.js`, `site/wrangler.jsonc`) that serves `public/about/` at the root with the widget and the fonts, and no API. `npm run site:deploy` builds and deploys it; a Gribou server does not need it.
 
+gribou.dev counts its visits with PostHog. The count is `site/visits.js`, which the site build adds to its own copy of the page: the `/about/` page of a Gribou server, the widget and the server carry no analytics. It sets no cookie, keeps nothing in the browser and records no screen. It sends a page view and a few named events (the demo was opened, a comment was posted, a command was copied, a link was followed), never what a visitor drew or wrote. A browser that sends Do Not Track is not counted. The requests go to the site's own origin under `/m/`, and `site/worker.js` passes them on to PostHog. With no key in `site/visits.js`, the build adds nothing.
+
 `npm run check` covers the Worker (`src/`). The widget is bundled by esbuild, which does not check types.
 
 `npm test` runs two scripts against the Worker in workerd (Miniflare, which comes with wrangler), each with empty storage and without `annotate.config.json`. `scripts/test-login.mjs` puts a stand-in for Cloudflare Access in front and covers `/auth/login`: who gets a token, which return addresses are refused, when the question appears and which answers count. Its `--pages=<dir>` flag writes the question pages it received, to look at them in a browser. `scripts/test-local.mjs` covers local mode: the sign-in at a loopback address, the refusal under any other host name, one round of a person and their AI on a comment, and the 501 answers.
